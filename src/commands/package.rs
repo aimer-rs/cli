@@ -1,4 +1,4 @@
-mod android;
+pub(crate) mod android;
 mod archive;
 mod dmg;
 mod ios;

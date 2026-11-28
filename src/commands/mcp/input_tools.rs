@@ -7,18 +7,35 @@
 //! the attached run session, which owns the connection to the app.
 
 use aimer_prendre::actions::{self, ActionError, Direction};
-use aimer_prendre::{Command, PointerButton};
+use aimer_prendre::{Command, Modifiers, PointerButton};
 
 use super::*;
 
 /// Wheel steps a `scroll` takes when the caller does not say.
 const DEFAULT_SCROLL_AMOUNT: f32 = 3.0;
 
+/// The description every tool that can hold modifier keys gives its `modifiers` argument.
+macro_rules! modifiers_doc {
+    () => {
+        "Modifier keys to hold through the whole gesture: any of ctrl, shift, alt, meta (cmd), several at once, for example [\"shift\"] or [\"ctrl\", \"shift\"] (a name may also join several with +, as \"ctrl+shift\"). A shift-click extends a text selection; a ctrl- or cmd-click, a scroll with ctrl held and an alt-drag are the other usual ones. Omit it to hold none."
+    };
+}
+
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 struct PointArguments {
     /// `[x, y]` in logical pixels, measured from the top-left corner of the
     /// app's window.
     coordinate: [f32; 2],
+}
+
+#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+struct MoveArguments {
+    /// `[x, y]` in logical pixels, measured from the top-left corner of the
+    /// app's window.
+    coordinate: [f32; 2],
+    #[doc = modifiers_doc!()]
+    #[serde(default)]
+    modifiers: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
@@ -28,12 +45,25 @@ struct ClickArguments {
     /// already is: where the last click, move or scroll left it.
     #[serde(default)]
     coordinate: Option<[f32; 2]>,
+    #[doc = modifiers_doc!()]
+    #[serde(default)]
+    modifiers: Option<Vec<String>>,
 }
 
 impl ClickArguments {
     fn at(&self) -> Option<(f32, f32)> {
         self.coordinate.map(|c| (c[0], c[1]))
     }
+
+    /// The modifier keys the click holds, or the first name that is not one.
+    fn held(&self) -> Result<Modifiers, ActionError> {
+        held(self.modifiers.as_deref())
+    }
+}
+
+/// The modifiers a tool's `modifiers` argument names: none when it is omitted.
+fn held(names: Option<&[String]>) -> Result<Modifiers, ActionError> {
+    actions::modifiers_of(names.unwrap_or_default())
 }
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
@@ -42,6 +72,9 @@ struct DragArguments {
     start_coordinate: [f32; 2],
     /// `[x, y]` where the drag ends.
     coordinate: [f32; 2],
+    #[doc = modifiers_doc!()]
+    #[serde(default)]
+    modifiers: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
@@ -57,6 +90,9 @@ struct ScrollArguments {
     /// How many wheel steps to scroll. Defaults to 3.
     #[serde(default)]
     scroll_amount: Option<f32>,
+    #[doc = modifiers_doc!()]
+    #[serde(default)]
+    modifiers: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
@@ -98,12 +134,12 @@ struct RawInputArguments {
 impl AimerMcpServer {
     #[tool(
         name = "left_click",
-        description = "Click the left mouse button in the running Aimer app's window. With coordinate [x, y] the mouse glides there first; without it the click happens wherever the mouse already is (it must have been placed by an earlier click, mouse_move or scroll with a coordinate). Coordinates are logical pixels from the window's top-left corner. Needs an attached live session whose app accepts input."
+        description = "Click the left mouse button in the running Aimer app's window, optionally holding modifier keys (`modifiers`, for example [\"shift\"] to extend a selection). With coordinate [x, y] the mouse glides there first; without it the click happens wherever the mouse already is (it must have been placed by an earlier click, mouse_move or scroll with a coordinate). Coordinates are logical pixels from the window's top-left corner. Needs an attached live session whose app accepts input."
     )]
     fn left_click(&self, Parameters(a): Parameters<ClickArguments>) -> CallToolResult {
         self.drive(
             "left_click",
-            actions::click(a.at(), PointerButton::Primary, 1),
+            a.held().and_then(|held| actions::click_with(a.at(), PointerButton::Primary, 1, held)),
         )
     }
 
@@ -114,7 +150,7 @@ impl AimerMcpServer {
     fn right_click(&self, Parameters(a): Parameters<ClickArguments>) -> CallToolResult {
         self.drive(
             "right_click",
-            actions::click(a.at(), PointerButton::Secondary, 1),
+            a.held().and_then(|held| actions::click_with(a.at(), PointerButton::Secondary, 1, held)),
         )
     }
 
@@ -125,7 +161,7 @@ impl AimerMcpServer {
     fn middle_click(&self, Parameters(a): Parameters<ClickArguments>) -> CallToolResult {
         self.drive(
             "middle_click",
-            actions::click(a.at(), PointerButton::Middle, 1),
+            a.held().and_then(|held| actions::click_with(a.at(), PointerButton::Middle, 1, held)),
         )
     }
 
@@ -136,7 +172,7 @@ impl AimerMcpServer {
     fn double_click(&self, Parameters(a): Parameters<ClickArguments>) -> CallToolResult {
         self.drive(
             "double_click",
-            actions::click(a.at(), PointerButton::Primary, 2),
+            a.held().and_then(|held| actions::click_with(a.at(), PointerButton::Primary, 2, held)),
         )
     }
 
@@ -147,7 +183,7 @@ impl AimerMcpServer {
     fn triple_click(&self, Parameters(a): Parameters<ClickArguments>) -> CallToolResult {
         self.drive(
             "triple_click",
-            actions::click(a.at(), PointerButton::Primary, 3),
+            a.held().and_then(|held| actions::click_with(a.at(), PointerButton::Primary, 3, held)),
         )
     }
 
@@ -155,10 +191,11 @@ impl AimerMcpServer {
         name = "mouse_move",
         description = "Glide the mouse pointer to [x, y] in the app's window along a path, as a real mouse would, so what lies on the way sees it pass; use it to hover. The pointer starts from where the last injected mouse event left it."
     )]
-    fn mouse_move(&self, Parameters(a): Parameters<PointArguments>) -> CallToolResult {
+    fn mouse_move(&self, Parameters(a): Parameters<MoveArguments>) -> CallToolResult {
         self.drive(
             "mouse_move",
-            actions::mouse_move(a.coordinate[0], a.coordinate[1]),
+            held(a.modifiers.as_deref())
+                .and_then(|held| actions::mouse_move_with(a.coordinate[0], a.coordinate[1], held)),
         )
     }
 
@@ -169,7 +206,10 @@ impl AimerMcpServer {
     fn left_click_drag(&self, Parameters(a): Parameters<DragArguments>) -> CallToolResult {
         let [sx, sy] = a.start_coordinate;
         let [x, y] = a.coordinate;
-        self.drive("left_click_drag", actions::drag((sx, sy), (x, y)))
+        self.drive(
+            "left_click_drag",
+            held(a.modifiers.as_deref()).and_then(|held| actions::drag_with((sx, sy), (x, y), held)),
+        )
     }
 
     #[tool(
@@ -181,10 +221,11 @@ impl AimerMcpServer {
             .scroll_direction
             .parse::<Direction>()
             .and_then(|direction| {
-                actions::scroll(
+                actions::scroll_with(
                     a.coordinate.map(|c| (c[0], c[1])),
                     direction,
                     a.scroll_amount.unwrap_or(DEFAULT_SCROLL_AMOUNT),
+                    held(a.modifiers.as_deref())?,
                 )
             });
         self.drive("scroll", commands)
@@ -444,5 +485,37 @@ mod tests {
             wire_lines(&click),
             ["down primary", "up primary", "down primary", "up primary"]
         );
+    }
+
+    #[test]
+    fn modifiers_are_optional_and_name_one_key_or_several() {
+        let none: ClickArguments = serde_json::from_value(json!({})).expect("optional");
+        assert_eq!(none.held().expect("none held"), Modifiers::default());
+        let one: ClickArguments =
+            serde_json::from_value(json!({ "modifiers": ["shift"] })).expect("given");
+        assert_eq!(wire_lines(&actions::click_with(None, PointerButton::Primary, 1, one.held().unwrap()).unwrap()), [
+            "down primary mods=shift",
+            "up primary mods=shift"
+        ]);
+        let several: ClickArguments =
+            serde_json::from_value(json!({ "modifiers": ["ctrl", "shift+alt"] })).expect("given");
+        let held = several.held().expect("all three");
+        assert!(held.ctrl && held.shift && held.alt && !held.meta);
+        let bad: ClickArguments =
+            serde_json::from_value(json!({ "modifiers": ["hyper"] })).expect("given");
+        assert!(bad.held().unwrap_err().to_string().contains("hyper"));
+    }
+
+    #[test]
+    fn the_tools_that_hold_keys_say_so_in_their_schema() {
+        for schema in [
+            serde_json::to_value(schemars::schema_for!(ClickArguments)).unwrap(),
+            serde_json::to_value(schemars::schema_for!(MoveArguments)).unwrap(),
+            serde_json::to_value(schemars::schema_for!(DragArguments)).unwrap(),
+            serde_json::to_value(schemars::schema_for!(ScrollArguments)).unwrap(),
+        ] {
+            let text = schema.to_string();
+            assert!(text.contains("modifiers") && text.contains("shift"), "{text}");
+        }
     }
 }

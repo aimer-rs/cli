@@ -39,6 +39,7 @@ dependencies = [
  "hir",
  "ide",
  "ide-db",
+ "image",
  "inquire",
  "libc",
  "load-cargo",

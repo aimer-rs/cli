@@ -9,9 +9,11 @@ pub mod components;
 pub mod create;
 pub mod docs;
 pub mod doctor;
+pub(crate) mod icons;
 pub mod init;
 pub mod input;
 pub mod live_activity;
+pub(crate) mod lock;
 #[cfg(feature = "mcp")]
 pub mod mcp;
 #[cfg(feature = "mcp")]

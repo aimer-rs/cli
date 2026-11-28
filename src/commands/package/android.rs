@@ -196,7 +196,7 @@ impl AndroidSigningPlan {
 ///
 /// Fails when there is no explicit code and `version` is empty, is not made of
 /// numbers, or has a part above 999.
-pub(super) fn version_code(explicit: Option<u32>, version: &str) -> anyhow::Result<u32> {
+pub(crate) fn version_code(explicit: Option<u32>, version: &str) -> anyhow::Result<u32> {
     if let Some(code) = explicit {
         return Ok(code);
     }
@@ -239,7 +239,7 @@ pub(super) struct ArtifactJob<'a> {
 /// package.
 pub(super) fn run(request: &Request, manifest: Option<&AimerManifest>) -> anyhow::Result<String> {
     let version = manifest
-        .map(|m| m.package.version.clone())
+        .map(|m| m.package_for(true).version)
         .unwrap_or_default();
     let root = std::env::current_dir().context("reading the current directory")?;
     // Checked before the (slow) build, so a missing keystore or a wrong

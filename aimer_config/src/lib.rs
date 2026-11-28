@@ -6,15 +6,19 @@ use serde::{Deserialize, Serialize};
 
 mod android;
 mod documents;
+mod icons;
 mod ios;
 mod macos;
 mod permissions;
+mod profile;
 
 pub use android::{AndroidMeta, AndroidSigningMeta};
 pub use documents::{DocumentMeta, DocumentRole};
+pub use icons::IconsMeta;
 pub use ios::{IosMeta, IosSigningMeta};
 pub use macos::{MacosMeta, MacosSigningMeta};
 pub use permissions::{AndroidPermissionsMeta, AndroidUse, Permissions};
+pub use profile::{DebugProfileMeta, PackageOverride, ProfileMeta};
 
 /// User-level configuration stored at `~/.aimer/config.toml`.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -250,6 +254,10 @@ pub struct AimerManifest {
     /// `Info.plist` and the Android manifest by `aimer assemble`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub documents: Vec<DocumentMeta>,
+    /// The `[icons]` table: the one image every platform's app icon is rendered
+    /// from by `aimer assemble`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icons: Option<IconsMeta>,
     /// The `[macos]` table: settings that only apply to the macOS target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub macos: Option<MacosMeta>,
@@ -259,6 +267,10 @@ pub struct AimerManifest {
     /// The `[android]` table: settings that only apply to the Android target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub android: Option<AndroidMeta>,
+    /// The `[profile]` table: settings that only apply to one build profile,
+    /// such as `[profile.debug.package]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<ProfileMeta>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -296,9 +308,25 @@ impl AimerManifest {
             fonts: BTreeMap::new(),
             permissions: Permissions::default(),
             documents: Vec::new(),
+            icons: None,
             macos: None,
             ios: None,
             android: None,
+            profile: None,
+        }
+    }
+
+    /// The `[package]` a build uses: for a debug build, `[package]` with the
+    /// fields of `[profile.debug.package]` laid over it; otherwise `[package]`.
+    pub fn package_for(&self, release: bool) -> PackageMeta {
+        let debug_package = (!release)
+            .then(|| self.profile.as_ref())
+            .flatten()
+            .and_then(|profile| profile.debug.as_ref())
+            .and_then(|debug| debug.package.as_ref());
+        match debug_package {
+            Some(over) => self.package.with_override(over),
+            None => self.package.clone(),
         }
     }
 

@@ -44,7 +44,16 @@ pub(super) struct Entry {
 /// itself with the same value is left alone; with another value, the file's
 /// entry is commented out in place (never deleted) and `Aimer.toml` wins.
 pub(super) fn sync(text: &str, entries: &[(String, String)]) -> anyhow::Result<PlistSync> {
-    let (stripped, removed_block) = block::strip(text)?;
+    sync_marked(text, entries, block::PERMISSIONS)
+}
+
+/// [`sync`] for the generated block of any `marker`.
+pub(super) fn sync_marked(
+    text: &str,
+    entries: &[(String, String)],
+    marker: block::Marker,
+) -> anyhow::Result<PlistSync> {
+    let (stripped, removed_block) = marker.strip(text)?;
     let mut sync = PlistSync {
         text: stripped.clone(),
         added: Vec::new(),
@@ -83,7 +92,7 @@ pub(super) fn sync(text: &str, entries: &[(String, String)]) -> anyhow::Result<P
 
     let mut text = stripped;
     if !lines.is_empty() {
-        insert_block(&mut text, dict_close, &lines);
+        insert_marked_block(&mut text, dict_close, marker, &lines);
     }
     // The entries all precede the closing tag, so commenting them out from the
     // last one keeps the earlier offsets valid.
@@ -92,19 +101,17 @@ pub(super) fn sync(text: &str, entries: &[(String, String)]) -> anyhow::Result<P
         let original = text[entry.start..entry.end].replace("--", "- -");
         text.replace_range(
             entry.start..entry.end,
-            &format!("<!-- aimer:overridden by [permissions] in Aimer.toml: {original} -->"),
+            &format!(
+                "<!-- aimer:overridden by {} in Aimer.toml: {original} -->",
+                marker.source()
+            ),
         );
     }
     sync.text = text;
     Ok(sync)
 }
 
-/// Put the generated block before the `</dict>` at `dict_close`.
-fn insert_block(text: &mut String, dict_close: usize, lines: &[String]) {
-    insert_marked_block(text, dict_close, block::PERMISSIONS, lines);
-}
-
-/// [`insert_block`] for any generated block.
+/// Put the generated block of `marker` before the `</dict>` at `dict_close`.
 pub(super) fn insert_marked_block(
     text: &mut String,
     dict_close: usize,

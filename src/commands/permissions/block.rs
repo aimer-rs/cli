@@ -25,7 +25,18 @@ pub(super) const DOCUMENTS: Marker = Marker {
     source: "[[documents]]",
 };
 
+/// The block built from `[package]`'s version.
+pub(super) const VERSION: Marker = Marker {
+    name: "version",
+    source: "[package]",
+};
+
 impl Marker {
+    /// The `Aimer.toml` table the block is built from, for messages.
+    pub(super) fn source(self) -> &'static str {
+        self.source
+    }
+
     fn start(self) -> String {
         format!("<!-- aimer:{}:start", self.name)
     }

@@ -97,12 +97,17 @@ fn scaffold(
     )
     .context("writing Cargo.toml")?;
 
-    // src/lib.rs
+    // src/main.rs and the counter widget it starts
     fs::write(
         dir.join("src/main.rs"),
         include_str!("../../templates/main.rs.template"),
     )
     .context("writing src/main.rs")?;
+    fs::write(
+        dir.join("src/counter.rs"),
+        include_str!("../../templates/counter.rs.template"),
+    )
+    .context("writing src/counter.rs")?;
 
     fs::write(
         dir.join("README.md"),
@@ -294,6 +299,7 @@ mod tests {
 
         // Core files and directories are present.
         assert!(dir.join("src/main.rs").exists(), "missing src/main.rs");
+        assert!(dir.join("src/counter.rs").exists(), "missing src/counter.rs");
         assert!(dir.join("Cargo.toml").exists(), "missing Cargo.toml");
         assert!(
             !dir.join("build.rs").exists(),

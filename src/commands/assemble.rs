@@ -417,8 +417,8 @@ pub(crate) fn package_macos(
     release: bool,
     reporter: &dyn Reporter,
 ) -> anyhow::Result<String> {
-    crate::commands::permissions::sync_macos(pkg_name, reporter)?;
-    crate::commands::permissions::sync_documents_macos(pkg_name, reporter)?;
+    crate::commands::permissions::sync_macos(pkg_name, release, reporter)?;
+    crate::commands::icons::sync_macos(Path::new("."), pkg_name, reporter)?;
 
     let lib_name = lib_name_of(pkg_name);
     let src_lib = artifact_path(MACOS_RUST_TARGET, &lib_name, release, ".a");
@@ -580,8 +580,8 @@ pub(crate) fn stage_ios_inputs(
     reporter: &dyn Reporter,
 ) -> anyhow::Result<()> {
     crate::commands::live_activity::sync_ios(pkg_name, reporter)?;
-    crate::commands::permissions::sync_ios(pkg_name, reporter)?;
-    crate::commands::permissions::sync_documents_ios(pkg_name, reporter)?;
+    crate::commands::permissions::sync_ios(pkg_name, release, reporter)?;
+    crate::commands::icons::sync_ios(Path::new("."), pkg_name, reporter)?;
 
     let lib_name = lib_name_of(pkg_name);
     let src_lib = artifact_path(plan.rust_target, &lib_name, release, ".a");
@@ -743,8 +743,8 @@ pub(crate) fn stage_android_inputs(
     release: bool,
     reporter: &dyn Reporter,
 ) -> anyhow::Result<()> {
-    crate::commands::permissions::sync_android(reporter)?;
-    crate::commands::permissions::sync_documents_android(reporter)?;
+    crate::commands::permissions::sync_android(release, reporter)?;
+    crate::commands::icons::sync_android(Path::new("."), reporter)?;
 
     let lib_name = lib_name_of(pkg_name);
     let src_lib = artifact_path(plan.rust_target, &lib_name, release, ".so");
@@ -765,6 +765,7 @@ fn assemble_web(release: bool, reporter: &dyn Reporter) -> anyhow::Result<String
     // Trunk cleans dist/ before building, so the registered assets are staged
     // next to the sources it copies from instead of into dist/ directly.
     reporter.stage_assets("builds/web")?;
+    crate::commands::icons::sync_web(Path::new("."), reporter)?;
 
     let llvm_ar = crate::commands::run::web::find_llvm_ar().context("Failed to find llvm-ar")?;
     let mut trunk = Command::new("trunk");
@@ -848,6 +849,8 @@ pub(crate) fn package_desktop_in(
     })?;
     reporter.note(format!("Copied executable to {}", dest.display()));
 
+    // Before the scaffold files are copied, so the bundle gets the declared icon.
+    crate::commands::icons::sync_desktop(root, target, reporter)?;
     copy_desktop_extras(root, target, pkg_name, &bundle_dir, reporter)?;
 
     // The runtime looks assets up next to the executable, so the bundle root is

@@ -103,6 +103,11 @@ impl Runner for WebRunner {
         // Trunk cleans dist/ before building, so the assets are staged next to
         // the sources it copies from — exactly what `aimer assemble web` does.
         let artifact = "builds/web";
+        if let Err(e) = crate::commands::icons::sync_web(Path::new("."), &ConsoleReporter::of(ctx))
+        {
+            fail(&ctx.tx, format!("Failed to render the app icons: {e:#}"));
+            return Flow::Abort;
+        }
         if let Err(e) = ConsoleReporter::of(ctx).stage_assets(artifact) {
             fail(
                 &ctx.tx,

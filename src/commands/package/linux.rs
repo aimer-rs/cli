@@ -79,7 +79,7 @@ pub(super) fn run(request: &Request, manifest: Option<&AimerManifest>) -> anyhow
     let bundle = assemble::package_desktop(Targets::Linux, &pkg_name, release, &reporter)?;
 
     let version = manifest
-        .map(|m| m.package.version.clone())
+        .map(|m| m.package_for(release).version)
         .unwrap_or_default();
     let app_name = assemble::app_name();
     let dist = dist_dir(release);

@@ -64,8 +64,11 @@ pub(super) struct WindowsJob<'a> {
 /// package.
 pub(super) fn run(request: &Request, manifest: Option<&AimerManifest>) -> anyhow::Result<String> {
     let release = request.release;
-    let package = manifest.map(|m| &m.package);
-    let version = package.map(|p| p.version.clone()).unwrap_or_default();
+    let package = manifest.map(|m| m.package_for(release));
+    let version = package
+        .as_ref()
+        .map(|p| p.version.clone())
+        .unwrap_or_default();
 
     // Checked before the (slow) build, so a missing tool or a version an MSI
     // cannot carry fails in seconds.
@@ -98,8 +101,8 @@ pub(super) fn run(request: &Request, manifest: Option<&AimerManifest>) -> anyhow
         pkg_name: &pkg_name,
         app_name: &app_name,
         version: &version,
-        publisher: package.map(|p| p.author.as_str()).unwrap_or_default(),
-        group: package.map(|p| p.group.as_str()).unwrap_or_default(),
+        publisher: package.as_ref().map(|p| p.author.as_str()).unwrap_or_default(),
+        group: package.as_ref().map(|p| p.group.as_str()).unwrap_or_default(),
         bundle: &bundle,
         dist: &dist,
         tool: tool.as_deref(),

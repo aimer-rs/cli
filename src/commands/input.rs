@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use aimer_prendre::actions::{self, ActionError};
-use aimer_prendre::{Command, PointerButton};
+use aimer_prendre::{Command, Modifiers, PointerButton};
 use anyhow::{Context, anyhow, bail};
 use clap::{Args, Subcommand, ValueEnum};
 use serde_json::json;
@@ -27,6 +27,21 @@ pub struct InputArgs {
     project: Option<PathBuf>,
     #[command(subcommand)]
     action: InputAction,
+}
+
+/// The modifier keys to hold while a gesture is made.
+#[derive(Debug, Clone, Default, Args)]
+struct HeldKeys {
+    /// Modifier keys held through the whole gesture: ctrl, shift, alt, meta (cmd). Several are
+    /// joined with `+` or given again: `--mods ctrl+shift`, `--mods ctrl --mods shift`.
+    #[arg(long, value_name = "KEYS", action = clap::ArgAction::Append)]
+    mods: Vec<String>,
+}
+
+impl HeldKeys {
+    fn held(&self) -> Result<Modifiers, ActionError> {
+        actions::modifiers_of(&self.mods)
+    }
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -56,13 +71,27 @@ enum InputAction {
         /// Presses: 2 is a double click, 3 a triple click.
         #[arg(long, default_value_t = 1)]
         count: u8,
+        #[command(flatten)]
+        held: HeldKeys,
     },
     /// Glide the pointer there along a path, for example to hover.
     #[command(allow_negative_numbers = true)]
-    Move { x: f32, y: f32 },
+    Move {
+        x: f32,
+        y: f32,
+        #[command(flatten)]
+        held: HeldKeys,
+    },
     /// Glide to the first point, press, glide to the second, and release.
     #[command(allow_negative_numbers = true)]
-    Drag { x1: f32, y1: f32, x2: f32, y2: f32 },
+    Drag {
+        x1: f32,
+        y1: f32,
+        x2: f32,
+        y2: f32,
+        #[command(flatten)]
+        held: HeldKeys,
+    },
     /// Scroll smoothly, as a trackpad does: up, down, left or right.
     #[command(allow_negative_numbers = true)]
     Scroll {
@@ -74,6 +103,8 @@ enum InputAction {
         /// mouse already is.
         #[arg(long, num_args = 2, value_names = ["X", "Y"])]
         at: Option<Vec<f32>>,
+        #[command(flatten)]
+        held: HeldKeys,
     },
     /// Press a key or combination: Return, Escape, ctrl+a, cmd+shift+z, F5.
     Key { spec: String },
@@ -104,25 +135,39 @@ impl InputAction {
                 y,
                 button,
                 count,
+                held,
             } => {
                 let button = match button {
                     Button::Left => PointerButton::Primary,
                     Button::Right => PointerButton::Secondary,
                     Button::Middle => PointerButton::Middle,
                 };
-                actions::click(x.zip(*y), button, *count)
+                held.held()
+                    .and_then(|held| actions::click_with(x.zip(*y), button, *count, held))
             }
-            Self::Move { x, y } => actions::mouse_move(*x, *y),
-            Self::Drag { x1, y1, x2, y2 } => actions::drag((*x1, *y1), (*x2, *y2)),
+            Self::Move { x, y, held } => held
+                .held()
+                .and_then(|held| actions::mouse_move_with(*x, *y, held)),
+            Self::Drag {
+                x1,
+                y1,
+                x2,
+                y2,
+                held,
+            } => held
+                .held()
+                .and_then(|held| actions::drag_with((*x1, *y1), (*x2, *y2), held)),
             Self::Scroll {
                 direction,
                 amount,
                 at,
+                held,
             } => direction.parse().and_then(|direction| {
-                actions::scroll(
+                actions::scroll_with(
                     at.as_ref().map(|point| (point[0], point[1])),
                     direction,
                     *amount,
+                    held.held()?,
                 )
             }),
             Self::Key { spec } => actions::key(spec),
@@ -325,5 +370,52 @@ mod tests {
             many.contains("--session") && many.contains("first") && many.contains("second"),
             "{many}"
         );
+    }
+
+    #[test]
+    fn modifiers_are_held_through_a_click_a_move_a_drag_and_a_scroll() {
+        assert_eq!(
+            lines(&["click", "10", "20", "--mods", "shift"]),
+            [
+                "glide 10 20 mods=shift",
+                "down 10 20 primary mods=shift",
+                "up 10 20 primary mods=shift"
+            ]
+        );
+        assert_eq!(lines(&["move", "5", "6", "--mods", "alt"]), ["glide 5 6 mods=alt"]);
+        assert_eq!(
+            lines(&["drag", "0", "0", "9", "9", "--mods", "alt"])[1],
+            "down 0 0 primary mods=alt"
+        );
+        assert_eq!(
+            lines(&["scroll", "up", "1", "--mods", "ctrl"]),
+            ["trackpad 0 40 mods=ctrl"]
+        );
+    }
+
+    #[test]
+    fn several_modifiers_are_joined_with_plus_or_given_again_and_mean_the_same() {
+        let joined = lines(&["click", "--mods", "ctrl+shift"]);
+        let repeated = lines(&["click", "--mods", "shift", "--mods", "ctrl"]);
+        let mixed = lines(&["click", "--mods", "cmd+shift", "--mods", "option"]);
+        assert_eq!(joined, ["down primary mods=ctrl+shift", "up primary mods=ctrl+shift"]);
+        assert_eq!(repeated, joined, "the order of the flags does not matter");
+        assert_eq!(mixed[0], "down primary mods=shift+alt+meta");
+        // None given is the click there always was.
+        assert_eq!(lines(&["click"]), ["down primary", "up primary"]);
+    }
+
+    #[test]
+    fn a_name_that_is_not_a_modifier_is_an_error_before_anything_is_sent() {
+        for args in [
+            &["click", "1", "2", "--mods", "hyper"][..],
+            &["click", "--mods", "shift+"],
+            &["move", "1", "2", "--mods", "ctrl+fn"],
+        ] {
+            let cli =
+                Cli::try_parse_from(std::iter::once("input").chain(args.iter().copied())).unwrap();
+            let error = cli.input.action.lines().unwrap_err().to_string();
+            assert!(error.contains("modifier"), "{args:?}: {error}");
+        }
     }
 }

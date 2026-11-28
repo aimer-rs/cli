@@ -93,6 +93,7 @@ sha2.workspace = true
 sha1.workspace = true
 semver.workspace = true
 hex.workspace = true
+image.workspace = true
 syn.workspace = true
 quote.workspace = true
 notify.workspace = true
@@ -167,6 +168,8 @@ sha2 = "0.11.0"
 sha1 = "0.10.7"
 semver = "1"
 hex = "0.4.3"
+# App icons are rendered from one source PNG into the sizes each platform needs.
+image = { version = "0.25.10", default-features = false, features = ["png", "ico"] }
 ring = "0.17.14"
 subtle = "2.6.1"
 syn = { version = "2.0.118", features = ["full", "visit", "visit-mut"] }

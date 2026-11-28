@@ -241,7 +241,7 @@ pub(super) fn run(request: &Request, manifest: Option<&AimerManifest>) -> anyhow
     assemble::stage_ios_inputs(&pkg_name, &ios_plan, release, &reporter)?;
 
     let version = manifest
-        .map(|manifest| manifest.package.version.clone())
+        .map(|manifest| manifest.package_for(release).version)
         .unwrap_or_default();
     let app_name = assemble::app_name();
     let dist = dist_dir(release);
