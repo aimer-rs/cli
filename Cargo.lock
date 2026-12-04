@@ -90,6 +90,7 @@ dependencies = [
 [[package]]
 name = "aimer_prendre"
 version = "0.1.0"
+source = "git+https://github.com/aimer-rs/aimer.git?rev=2e531f9d38afde7d4f636181acfe8b025812292b#2e531f9d38afde7d4f636181acfe8b025812292b"
 
 [[package]]
 name = "allocator-api2"
