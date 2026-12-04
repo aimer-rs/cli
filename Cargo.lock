@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "aimer"
-version = "26.0.0-dev.2"
+version = "26.0.0-beta-1"
 dependencies = [
  "aimer_config",
  "aimer_prendre",
