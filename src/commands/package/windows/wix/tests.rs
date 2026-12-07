@@ -223,6 +223,10 @@ fn the_add_remove_programs_icon_is_set_when_the_bundle_has_one() {
         xml.contains("<Property Id=\"ARPPRODUCTICON\" Value=\"AppIcon.ico\" />"),
         "{xml}"
     );
+    assert!(
+        xml.contains("WorkingDirectory=\"INSTALLFOLDER\" Icon=\"AppIcon.ico\" />"),
+        "{xml}"
+    );
 }
 
 #[test]

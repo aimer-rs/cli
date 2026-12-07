@@ -1,3 +1,5 @@
+mod powershell;
+
 use std::io::{self, Write};
 use std::path::PathBuf;
 
@@ -62,6 +64,9 @@ pub fn execute(shell: Shell, install: bool) -> anyhow::Result<()> {
         .with_context(|| format!("writing completion script to {}", path.display()))?;
 
     println!("Installed {shell} completions to {}", path.display());
+    if shell == Shell::PowerShell {
+        register_powershell_profiles(&path)?;
+    }
     if let Some(hint) = target.hint {
         println!("{hint}");
     }
@@ -105,6 +110,36 @@ fn data_dir() -> anyhow::Result<PathBuf> {
     Ok(home_dir()?.join(".local").join("share"))
 }
 
+/// Directory holding the PowerShell completion script that profiles source.
+fn powershell_script_dir() -> anyhow::Result<PathBuf> {
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        return Ok(PathBuf::from(local).join("aimer").join("completions"));
+    }
+    Ok(data_dir()?.join("aimer").join("completions"))
+}
+
+/// Make every installed PowerShell host (pwsh, Windows PowerShell) source the
+/// completion script at `script` from its profile.
+fn register_powershell_profiles(script: &std::path::Path) -> anyhow::Result<()> {
+    let profiles = powershell::profile_paths();
+    if profiles.is_empty() {
+        return Err(anyhow!(
+            "no PowerShell installation found; add `. '{}'` to your $PROFILE manually",
+            script.display()
+        ));
+    }
+    let changed = powershell::register_profiles(&profiles, script)?;
+    for profile in &profiles {
+        let status = if changed.contains(profile) {
+            "updated"
+        } else {
+            "already configured"
+        };
+        println!("PowerShell profile {status}: {}", profile.display());
+    }
+    Ok(())
+}
+
 /// Compute the install location and activation hint for the given shell.
 fn install_target(shell: Shell, bin: &str) -> anyhow::Result<InstallTarget> {
     match shell {
@@ -135,6 +170,15 @@ fn install_target(shell: Shell, bin: &str) -> anyhow::Result<InstallTarget> {
             file_name: bin.to_string(),
             hint: Some(
                 "Requires the `bash-completion` package. Restart your shell to load completions."
+                    .into(),
+            ),
+        }),
+        Shell::PowerShell => Ok(InstallTarget {
+            dir: powershell_script_dir()?,
+            file_name: format!("{bin}.ps1"),
+            hint: Some(
+                "Restart PowerShell to load completions. If your profile does not load, allow \
+                 local scripts with:\n  Set-ExecutionPolicy -Scope CurrentUser RemoteSigned"
                     .into(),
             ),
         }),

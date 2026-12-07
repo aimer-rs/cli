@@ -97,14 +97,17 @@ pub(super) fn source(installer: &Installer) -> anyhow::Result<String> {
 
     let icon = installer.bundle.join("app.ico");
     let mut icon_lines = String::new();
-    if icon.is_file() {
+    let shortcut_icon_attr = if icon.is_file() {
         let _ = writeln!(
             icon_lines,
             "    <Icon Id=\"AppIcon.ico\" SourceFile=\"{}\" />\n    \
              <Property Id=\"ARPPRODUCTICON\" Value=\"AppIcon.ico\" />",
             attr(&icon.to_string_lossy())
         );
-    }
+        " Icon=\"AppIcon.ico\""
+    } else {
+        ""
+    };
 
     let refs: String = tree
         .components
@@ -128,7 +131,7 @@ pub(super) fn source(installer: &Installer) -> anyhow::Result<String> {
          <Directory Id=\"ApplicationProgramsFolder\" Name=\"{folder}\">\n        \
          <Component Id=\"StartMenuShortcut\">\n          \
          <Shortcut Id=\"AppShortcut\" Name=\"{name}\" Target=\"[INSTALLFOLDER]{exe}\" \
-         WorkingDirectory=\"INSTALLFOLDER\" />\n          \
+         WorkingDirectory=\"INSTALLFOLDER\"{shortcut_icon_attr} />\n          \
          <RemoveFolder Id=\"RemoveProgramsFolder\" On=\"uninstall\" />\n          \
          <RegistryValue Root=\"HKCU\" Key=\"Software\\{folder}\" Name=\"installed\" \
          Type=\"integer\" Value=\"1\" KeyPath=\"yes\" />\n        \
