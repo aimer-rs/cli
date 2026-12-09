@@ -10,7 +10,7 @@ use tokio::process::Command;
 use tokio::time::{interval, timeout};
 use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, Value as TomlValue};
 
-use super::super::mcp_ra::McpProgressReporter;
+use super::super::mcp_workspace::McpProgressReporter;
 use super::common::{CARGO_TIMEOUT, bounded_text};
 
 const MAX_MANIFEST_BYTES: usize = 1024 * 1024;

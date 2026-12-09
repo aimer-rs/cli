@@ -1,6 +1,32 @@
 use super::*;
 
-impl RustAnalyzerBridge {
+impl WorkspaceEdits {
+    pub fn new(project_root: PathBuf, allow_network: bool) -> Self {
+        Self {
+            project_root,
+            allow_network,
+            previews: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+
+    /// Return the selected Rust workspace root.
+    pub fn project_root(&self) -> &Path {
+        &self.project_root
+    }
+
+    /// Whether Cargo subprocesses may use the network for this MCP session.
+    pub fn allow_network(&self) -> bool {
+        self.allow_network
+    }
+
+    /// Drop the previews a disconnected client left behind.
+    pub async fn release_client(&self, client: &str) {
+        self.previews
+            .lock()
+            .await
+            .retain(|_, preview| preview.owner != client);
+    }
+
     pub async fn apply_preview(&self, preview_id: &str) -> anyhow::Result<Value> {
         let preview = {
             let mut previews = self.previews.lock().await;
@@ -71,47 +97,6 @@ impl RustAnalyzerBridge {
             applied.push(file);
         }
 
-        let contains_manifest = preview.files.iter().any(|file| {
-            file.path
-                .file_name()
-                .is_some_and(|name| name == "Cargo.toml")
-        });
-        let requires_workspace_reload = preview.files.iter().any(|file| {
-            file.path.file_name().is_some_and(|name| name == "build.rs")
-                || (file
-                    .path
-                    .extension()
-                    .is_some_and(|extension| extension == "rs")
-                    && (file.before.is_none() || file.after.is_none()))
-        });
-        let mut workspace_reload = None;
-        let mut session = self.session.lock().await;
-        if contains_manifest || requires_workspace_reload {
-            *session = None;
-            workspace_reload =
-                Some("embedded workspace will reload on the next Rust request".to_owned());
-        } else if let Some(engine) = session.as_mut() {
-            for file in &preview.files {
-                if file
-                    .path
-                    .extension()
-                    .is_some_and(|extension| extension == "rs")
-                {
-                    if let Some(after) = file.after.as_deref()
-                        && let Ok(source) = std::str::from_utf8(after)
-                    {
-                        if engine.update_document(&file.path, source).is_err() {
-                            *session = None;
-                            workspace_reload = Some(
-                                "embedded workspace will reload on the next Rust request"
-                                    .to_owned(),
-                            );
-                            break;
-                        }
-                    }
-                }
-            }
-        }
         let mut result = json!({
             "applied": true,
             "files": preview.files.iter().map(|file| file.relative.clone()).collect::<Vec<_>>()
@@ -132,56 +117,7 @@ impl RustAnalyzerBridge {
         if let Some(validation) = &preview.source_validation {
             result["source_validation"] = validation.clone();
         }
-        if let Some(reload) = workspace_reload {
-            result["workspace_reload"] = json!(reload);
-        }
-        if let Some(report) = &preview.macro_reference_candidates {
-            result["macro_reference_candidates"] = macro_reference_report_json(report);
-        }
         Ok(result)
-    }
-
-    pub(super) async fn ensure_session_started(
-        &self,
-        session: &mut Option<EmbeddedRustAnalyzer>,
-        progress: &McpProgressReporter,
-    ) -> anyhow::Result<()> {
-        if session.is_none() {
-            progress
-                .report("Loading the embedded rust-analyzer engine; this tool waits for workspace loading to finish.")
-                .await;
-            let root = self.project_root();
-            let config = self.config.clone();
-            let (sender, mut receiver) = mpsc::unbounded_channel::<String>();
-            let task = tokio::task::spawn_blocking(move || {
-                EmbeddedRustAnalyzer::load(root, &config, &|message| {
-                    let _ = sender.send(message);
-                })
-            });
-            tokio::pin!(task);
-            loop {
-                tokio::select! {
-                    result = &mut task => {
-                        while let Ok(message) = receiver.try_recv() {
-                            progress.report(message).await;
-                        }
-                        *session = Some(result.context("embedded Rust analysis task failed")?.context("loading embedded rust-analyzer")?);
-                        self.started.store(true, Ordering::Relaxed);
-                        break;
-                    }
-                    message = receiver.recv() => if let Some(message) = message {
-                        progress.report(message).await;
-                    },
-                }
-            }
-        }
-        Ok(())
-    }
-
-    pub(super) async fn create_preview(&self, workspace_edit: Value) -> anyhow::Result<Value> {
-        let project_root = self.project_root();
-        let files = workspace_edit_files(&project_root, &workspace_edit).await?;
-        self.finish_preview(files, None).await
     }
 
     /// Prepare exact, project-confined text edits and file operations for review.
@@ -199,7 +135,7 @@ impl RustAnalyzerBridge {
             "a preview can contain at most {MAX_FILES} file changes"
         );
         let project_root = self
-            .project_root()
+            .project_root
             .canonicalize()
             .context("resolving selected Rust project root")?;
         let mut files = Vec::with_capacity(changes.len());
@@ -383,11 +319,11 @@ impl RustAnalyzerBridge {
                 Some(status)
             }).collect::<Vec<_>>()
         });
-        self.finish_preview_with_source_validation(files, source_validation)
+        self.finish_preview_inner(files, None, true, Some(source_validation))
             .await
     }
 
-    /// Create a stale-safe preview for a manifest candidate not produced by rust-analyzer.
+    /// Create a stale-safe preview for a validated `Cargo.toml` candidate.
     pub async fn prepare_manifest_content_preview(
         &self,
         manifest: &Path,
@@ -397,7 +333,7 @@ impl RustAnalyzerBridge {
         applicable: bool,
     ) -> anyhow::Result<Value> {
         let project_root = self
-            .project_root()
+            .project_root
             .canonicalize()
             .context("resolving selected Rust project root")?;
         let path = self.resolve_project_file(manifest, false)?;
@@ -427,7 +363,7 @@ impl RustAnalyzerBridge {
             before_permissions: Some(before_permissions),
             diff_truncated,
         };
-        self.finish_preview_with_validation(vec![file], validation, applicable)
+        self.finish_preview_inner(vec![file], Some(validation), applicable, None)
             .await
             .map(|mut result| {
                 result["files"][0]["diff"] = json!(diff);
@@ -435,58 +371,15 @@ impl RustAnalyzerBridge {
             })
     }
 
-    pub(super) async fn create_rename_preview(
-        &self,
-        workspace_edit: Value,
-        old_name: Option<&str>,
-    ) -> anyhow::Result<Value> {
-        let project_root = self.project_root();
-        let files = workspace_edit_files(&project_root, &workspace_edit).await?;
-        let report = find_unedited_macro_references(&project_root, &files, old_name).await;
-        self.finish_preview(files, Some(report)).await
-    }
-
-    pub(super) async fn finish_preview(
+    async fn finish_preview_inner(
         &self,
         files: Vec<PreviewFile>,
-        macro_reference_candidates: Option<MacroReferenceReport>,
-    ) -> anyhow::Result<Value> {
-        self.finish_preview_inner(files, macro_reference_candidates, None, true, None)
-            .await
-    }
-
-    pub(super) async fn finish_preview_with_validation(
-        &self,
-        files: Vec<PreviewFile>,
-        validation: Value,
-        applicable: bool,
-    ) -> anyhow::Result<Value> {
-        self.finish_preview_inner(files, None, Some(validation), applicable, None)
-            .await
-    }
-
-    pub(super) async fn finish_preview_with_source_validation(
-        &self,
-        files: Vec<PreviewFile>,
-        validation: Value,
-    ) -> anyhow::Result<Value> {
-        self.finish_preview_inner(files, None, None, true, Some(validation))
-            .await
-    }
-
-    pub(super) async fn finish_preview_inner(
-        &self,
-        files: Vec<PreviewFile>,
-        macro_reference_candidates: Option<MacroReferenceReport>,
         manifest_validation: Option<Value>,
         applicable: bool,
         source_validation: Option<Value>,
     ) -> anyhow::Result<Value> {
         if files.is_empty() {
             let mut result = json!({ "changed": false, "files": [] });
-            if let Some(report) = &macro_reference_candidates {
-                result["macro_reference_candidates"] = macro_reference_report_json(report);
-            }
             if let Some(validation) = &manifest_validation {
                 result["manifest_validation"] = validation.clone();
                 result["applicable"] = json!(applicable);
@@ -522,7 +415,6 @@ impl RustAnalyzerBridge {
             preview_id.clone(),
             EditPreview {
                 files,
-                macro_reference_candidates: macro_reference_candidates.clone(),
                 manifest_validation: manifest_validation.clone(),
                 source_validation: source_validation.clone(),
                 applicable,
@@ -531,9 +423,6 @@ impl RustAnalyzerBridge {
             },
         );
         let mut result = json!({ "changed": true, "preview_id": preview_id, "files": file_views });
-        if let Some(report) = &macro_reference_candidates {
-            result["macro_reference_candidates"] = macro_reference_report_json(report);
-        }
         if let Some(validation) = &manifest_validation {
             result["manifest_validation"] = validation.clone();
             result["applicable"] = json!(applicable);
@@ -544,13 +433,9 @@ impl RustAnalyzerBridge {
         Ok(result)
     }
 
-    pub(super) fn resolve_project_file(
-        &self,
-        file: &Path,
-        allow_missing: bool,
-    ) -> anyhow::Result<PathBuf> {
+    fn resolve_project_file(&self, file: &Path, allow_missing: bool) -> anyhow::Result<PathBuf> {
         let project_root = self
-            .project_root()
+            .project_root
             .canonicalize()
             .context("resolving selected Rust project root")?;
         let candidate = if file.is_absolute() {
@@ -572,46 +457,11 @@ impl RustAnalyzerBridge {
         } else {
             candidate
                 .canonicalize()
-                .with_context(|| format!("resolving project file '{}' ", candidate.display()))?
+                .with_context(|| format!("resolving project file '{}'", candidate.display()))?
         };
         if !resolved.starts_with(&project_root) {
             bail!("file path must stay inside the selected project");
         }
         Ok(resolved)
-    }
-
-    pub(super) fn project_edition(&self, file: &Path) -> String {
-        let root = self.project_root();
-        let mut directory = file.parent();
-        while let Some(current) = directory {
-            if !current.starts_with(&root) {
-                break;
-            }
-            let manifest = current.join("Cargo.toml");
-            if let Ok(contents) = std::fs::read_to_string(manifest)
-                && let Ok(value) = contents.parse::<toml::Value>()
-            {
-                if let Some(edition) = value
-                    .get("package")
-                    .and_then(|package| package.get("edition"))
-                    .and_then(toml::Value::as_str)
-                {
-                    return edition.to_owned();
-                }
-                if let Some(edition) = value
-                    .get("workspace")
-                    .and_then(|workspace| workspace.get("package"))
-                    .and_then(|package| package.get("edition"))
-                    .and_then(toml::Value::as_str)
-                {
-                    return edition.to_owned();
-                }
-            }
-            if current == root {
-                break;
-            }
-            directory = current.parent();
-        }
-        "2015".to_owned()
     }
 }

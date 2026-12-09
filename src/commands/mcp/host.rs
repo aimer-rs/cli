@@ -1,9 +1,9 @@
 //! Shared workspace host.
 //!
 //! `aimer mcp` normally becomes a thin stdio proxy to one long-lived host per
-//! workspace. The host owns the analysis engine and serves every proxy over a
-//! loopback TCP connection, so several agents on one workspace share a single
-//! rust-analyzer instance. Tool calls are ordered by [`super::access`].
+//! workspace. The host coordinates builds, previewed edits, and session links
+//! across every proxy over a loopback TCP connection. Tool calls are ordered by
+//! [`super::access`].
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -30,7 +30,7 @@ const MAX_HANDSHAKE_BYTES: u64 = 4096;
 pub enum ServeMode {
     /// Proxy to the workspace host, starting it when needed.
     Shared,
-    /// Serve one client in this process, without sharing the engine.
+    /// Serve one client in this process, without sharing a workspace host.
     Standalone,
     /// Run as the workspace host (started by a proxy).
     Host,
@@ -237,7 +237,7 @@ async fn serve_connection(
 
     let client = handshake.client.chars().take(36).collect::<String>();
     let connection = server.gate.connect();
-    let bridge = server.rust_analyzer.clone();
+    let edits = server.edits.clone();
     let mut server = server;
     server.client_id = client.clone();
     server.full_output = handshake.full_output;
@@ -248,7 +248,7 @@ async fn serve_connection(
     let service = server.serve((reader, writer)).await?;
     let result = service.waiting().await;
     drop(connection);
-    bridge.release_client(&client).await;
+    edits.release_client(&client).await;
     result?;
     Ok(())
 }

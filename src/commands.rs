@@ -24,9 +24,7 @@ pub mod mcp_docs;
 #[cfg(feature = "mcp")]
 pub mod mcp_install;
 #[cfg(feature = "mcp")]
-mod mcp_ra;
-#[cfg(feature = "mcp")]
-mod mcp_ra_engine;
+mod mcp_workspace;
 pub mod migrate;
 pub mod package;
 pub(crate) mod permissions;

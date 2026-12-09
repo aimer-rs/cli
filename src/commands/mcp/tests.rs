@@ -60,9 +60,9 @@ fn global_mcp_discovery_rejects_directories_without_project_manifest() {
 }
 
 #[test]
-fn encode_returns_compact_markdown_and_actionable_check_errors() {
+fn encode_returns_compact_markdown_and_structured_errors() {
     let success = encode(
-        "search_symbols",
+        "search_text",
         Ok(json!({ "results": [], "truncated": false })),
     );
     assert_eq!(success.structured_content, None);
@@ -74,17 +74,13 @@ fn encode_returns_compact_markdown_and_actionable_check_errors() {
 
     let error = encode(
         "check",
-        Err(anyhow!(
-            "rust-analyzer did not start flycheck within 30 seconds"
-        )),
+        Err(anyhow!("cargo clippy timed out after 300 seconds")),
     );
     assert_eq!(error.is_error, Some(true));
     assert_eq!(error.structured_content, None);
     assert_eq!(
         error.content[0].as_text().map(|text| text.text.as_str()),
-        Some(
-            "**Error `check_start_timeout`** (check, phase: start): rust-analyzer did not start flycheck within 30 seconds"
-        )
+        Some("**Error `timeout`** (check, phase: execution): cargo clippy timed out after 300 seconds")
     );
 }
 
@@ -105,47 +101,6 @@ fn inspect_file_defaults_to_text_and_keeps_json_opt_in() {
 
     let structured = encode_inspect_file(Ok(value.clone()), Some("json"));
     assert_eq!(structured.structured_content, Some(value));
-}
-
-#[test]
-fn symbol_search_order_is_repeatable_and_keeps_exact_matches_first() {
-    let symbols = vec![
-        json!({
-            "name": "WidgetBuilder",
-            "kind": 12,
-            "location": { "uri": "file:///workspace/src/b.rs", "range": { "start": { "line": 4, "character": 0 } } }
-        }),
-        json!({
-            "name": "Widget",
-            "kind": 23,
-            "location": { "uri": "file:///workspace/src/z.rs", "range": { "start": { "line": 8, "character": 0 } } }
-        }),
-        json!({
-            "name": "WidgetAdapter",
-            "kind": 5,
-            "location": { "uri": "file:///workspace/src/c.rs", "range": { "start": { "line": 2, "character": 0 } } }
-        }),
-        json!({
-            "name": "Widget",
-            "kind": 23,
-            "location": { "uri": "file:///workspace/src/a.rs", "range": { "start": { "line": 3, "character": 0 } } }
-        }),
-    ];
-    let mut forward = symbols.clone();
-    let mut reverse = symbols.into_iter().rev().collect::<Vec<_>>();
-
-    sort_rust_symbols(&mut forward, "Widget");
-    sort_rust_symbols(&mut reverse, "Widget");
-
-    assert_eq!(forward, reverse);
-    assert!(rust_symbol_is_exact_match(&forward[0], "Widget"));
-    assert!(rust_symbol_is_exact_match(&forward[1], "Widget"));
-    assert_eq!(forward[0]["location"]["uri"], "file:///workspace/src/a.rs");
-    assert!(!rust_symbol_is_exact_match(&forward[2], "Widget"));
-    assert_eq!(
-        serde_json::to_string(&forward).unwrap(),
-        serde_json::to_string(&reverse).unwrap()
-    );
 }
 
 #[test]

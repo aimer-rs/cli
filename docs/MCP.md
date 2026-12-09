@@ -68,7 +68,7 @@ aimer mcp --toml
 `--attach`.
 
 The installed entry runs `aimer mcp` without a project path. Start your agent from inside a Rust project containing
-`Cargo.toml` or an Aimer project containing `Aimer.toml`. Rust navigation, editing, Cargo, and crate documentation
+`Cargo.toml` or an Aimer project containing `Aimer.toml`. Workspace file, editing, Cargo, and crate documentation
 tools work in either project type.
 Aimer session controls need a live Aimer session; resource recording history needs an Aimer project.
 
@@ -93,15 +93,11 @@ Once connected, your AI assistant can execute the following tools:
 - `get_resource_recording`: Read paginated samples from a prior run.
 - `get_crate_docs`: Read crate or item documentation from docs.rs, or installed Rust toolchain documentation for `std`, `core`, `alloc`, `proc_macro`, and `test`. A trait lookup includes its rendered declaration, method signatures, required/provided status, and each method's documentation. The tool resolves an omitted version from the selected Rust project's `Cargo.lock` and caches the crate's Rustdoc JSON index for offline lookups.
 - `search_crate_docs`: Search public item names, paths, and documentation text within a crate. Results include item paths and short documentation summaries; pass a result's path to `get_crate_docs` to read the full item documentation.
-- `start_lsp`: Load the embedded rust-analyzer engine for `project_path`; waits for workspace loading with progress notifications and returns ready status. `project_path` may be an absolute path or a path relative to the current Rust project. Omitting it uses the current project.
-- `search_symbols`, `search_text`, `inspect_file`, `get_document_symbols`, and `completion`: Search Rust workspace symbols and project text, inspect bounded file ranges alongside literal or regex matches as numbered plain text (or structured JSON with `format: "json"`), inspect a compact filtered symbol outline, or get up to 50 completion suggestions without documentation by default. Symbol searches accept Rust kinds such as `trait`, `impl`, and `macro` and return crate, module, and re-export metadata.
-- `find_definition`, `find_declaration`, `type_definition`, `find_references`, `find_implementations`, `hover`, `get_call_hierarchy`, and `expand_macro`: Navigate Rust code using rust-analyzer's semantic model. Implementation results include deterministic ordering, labels, pagination, test filtering, and completeness metadata; `find_implementations` also accepts a qualified `symbol_path`.
-- `signature_help`, `document_highlights`, `inlay_hints`, and `get_code_lenses`: Inspect call signatures, local symbol occurrences, inferred hints, and code lenses.
-- `get_diagnostics` and `check`: Read native Rust diagnostics or run `cargo clippy --workspace -- -D warnings`, returning Cargo's actual exit code and bounded diagnostics.
-- `get_code_actions`, `prepare_rename`, `rename_symbol`, `preview_code_action`, `format`, and `apply_edit`: Prepare bounded edit previews and apply a preview after review.
-- `preview_edit`: Preview project-relative exact-text edits, new files, and file deletions. Each `old_text` anchor must occur exactly once; overlapping or ambiguous edits are rejected. Rust files include a syntax parse report. Review the bounded diff, then apply its `preview_id` with `apply_edit`. Use `preview_manifest_edit` for `Cargo.toml`, which runs Cargo validation.
+- `search_text` and `inspect_file`: Search project text, comments, and string literals (with optional `regex` and `file_glob`), or inspect bounded file line ranges alongside literal or regex matches as numbered plain text (or structured JSON with `format: "json"`).
+- `preview_edit` and `apply_edit`: Preview project-relative exact-text edits, new files, and file deletions, then apply a reviewed `preview_id` with `apply_edit`. Each `old_text` anchor must occur exactly once; overlapping or ambiguous edits are rejected, and Rust files include a syntax parse report. Stale previews are rejected if files change before apply. Use `preview_manifest_edit` for `Cargo.toml`, which runs Cargo validation.
 - `get_manifest` and `get_project_metadata`: Read parsed `Cargo.toml` data or a compact summary of the selected workspace's packages, targets, and direct dependencies. Pass `detail: "full"` to `get_project_metadata` for full bounded Cargo dependency and resolution metadata. It uses `--locked` and does not update the project's lockfile.
 - `preview_manifest_edit`: Preview ordered `set` or `remove` operations on a `Cargo.toml` key path. The tool parses the candidate and runs Cargo metadata in a temporary workspace; invalid previews cannot be applied. Apply an applicable preview with `apply_edit`.
+- `check`: Run `cargo clippy --workspace -- -D warnings`, returning Cargo's actual exit code and bounded structured diagnostics.
 - `cargo_check` and `cargo_test`: Run Cargo check or test for the selected workspace or a package and return the actual exit code with bounded stdout and stderr. Rustc warning diagnostics are filtered from the output and counted in `warnings_filtered`; routine `Compiling`, `Checking`, and `Finished` lines are filtered and counted in `cargo_progress_lines_filtered`. Other compiler diagnostics and test output remain visible. Both tools accept target and feature selection; test also accepts a test-name filter. `locked` defaults to Cargo's normal behavior, and the result reports whether `Cargo.lock` changed. Each call has a five-minute timeout.
 - `cargo_run`: Build and run the selected project's default binary, a named binary, or an example. Pass application arguments in `program_args`; set `timeout_seconds` from 1 to 300 (default 60). The bounded result preserves program output and the real exit code, while filtering and counting Rust/build-script warnings and routine Cargo build progress.
 
@@ -112,11 +108,7 @@ Tool results are compact markdown that keeps only the essential information:
 - Each diagnostic is shown as its `file:line:column` location followed by the compiler's rendered text; the separate `line`, `column`, `code`, `message`, `severity` and `source` fields are dropped.
 - Zero counts (`warning_count`, `*_filtered`, `duration_ms`), `false` `*_truncated` flags, empty `stdout`/`stderr`, and the top-level `operation` (the tool name) are omitted.
 - `stderr` keeps errors; Cargo's "generated N warnings" summary lines are removed.
-- Search and navigation results are listed one per line, not as a table:
-  - `search_text`: `- path/to/file.rs:line:column matched text`
-  - `search_symbols`: `- path/to/file.rs:line:column kind name (module_path)`, with `[reexport]` appended for re-exports
-  - `find_definition`, `find_declaration`, `find_references`, `type_definition`: `- path/to/file.rs:line:column`
-  - `find_implementations`: `- path/to/file.rs:line impl header`, with `[test]` appended for test implementations
+- Text search results (`search_text`) are listed one per line (`- path/to/file.rs:line:column matched text`), not as a table.
 - Small values are kept on one line instead of being spread over several:
   - A short list of single-line scalars is joined with commas, for example `- tags: a, b`. This applies when the joined text is at most 300 characters; longer lists print one item per line.
   - A small object whose values are all single-line scalars prints as `key=value, key=value`, for example `- range: end_line=7, start_line=3`. Keys appear in alphabetical order and null fields are skipped. This applies when the joined text is at most 120 characters.
@@ -143,20 +135,20 @@ aimer mcp --full-output
 
 ### Sharing one workspace between agents
 
-By default `aimer mcp` is a thin proxy. The first one for a workspace starts a background host that owns the Rust analysis engine; later ones attach to it, so several agents on the same workspace (for example Claude Code and Codex) share one engine instead of each indexing the project. The host listens on loopback only, requires a per-host token, keeps its record in `~/.aimer/mcp-hosts/` (directory `0700`, file `0600`), and exits about a minute after its last client leaves. Workspaces are keyed on their canonical root, so symlinked or nested paths resolve to the same host.
+By default `aimer mcp` is a thin proxy. The first one for a workspace starts a background host that coordinates builds, edits, and session links; later ones attach to it, so several agents on the same workspace (for example Claude Code and Codex) share one workspace gate. The host listens on loopback only, requires a per-host token, keeps its record in `~/.aimer/mcp-hosts/` (directory `0700`, file `0600`), and exits about a minute after its last client leaves. Workspaces are keyed on their canonical root, so symlinked or nested paths resolve to the same host.
 
 Tool calls follow a readers-writer rule, with a fair queue so a waiting write is not starved by new reads:
 
 | Class | Tools | Rule |
 |---|---|---|
-| Read | search, find, hover, `inspect_file`, diagnostics, docs, `get_*`, `list_sessions`, `attach_session`, `detach_session` (they change only the calling connection), and every preview tool (`preview_edit`, `rename_symbol`, `format`, `preview_code_action`, `preview_manifest_edit`) | Any number at once |
+| Read | `search_text`, `inspect_file`, docs, `status`, `get_*`, `list_sessions`, `attach_session`, `detach_session` (they change only the calling connection), and preview tools (`preview_edit`, `preview_manifest_edit`) | Any number at once |
 | Build | `cargo_check`, `cargo_test`, `cargo_run`, `check` | Run beside reads, one at a time |
-| Write | `apply_edit`, `start_lsp` | Runs alone |
+| Write | `apply_edit` | Runs alone |
 | Session | `restart_project`, `stop_project`, `clear_logs`, `set_resource_monitor_interval`, `record_resource_usage`, and every input tool (`left_click`, `key`, `type`, `scroll`, `tap`, `send_input`, `screenshot`, ...) | One at a time; control the running app, not the workspace files |
 
 A call that cannot get its lock within a minute (five for builds) returns a `busy` error that names the current holder; retry it shortly. Unlisted tools are treated as writes.
 
-Previews and code actions belong to the client that created them: another client cannot apply them, and they are dropped when that client disconnects. A preview still fails if its files changed since it was made. `status` lists connected clients and lock holders when the workspace is shared.
+Previews belong to the client that created them: another client cannot apply them, and they are dropped when that client disconnects. A preview still fails if its files changed since it was made. `status` lists connected clients and lock holders when the workspace is shared.
 
 A host belongs to the `aimer` binary that started it. After you rebuild or update `aimer`, the next `aimer mcp` starts a fresh host, so new tools appear without manual cleanup. The older host keeps serving the agents still connected to it and exits after about a minute without clients. An agent that is already connected keeps its old tool list until it reconnects its MCP server.
 
@@ -176,23 +168,17 @@ Each agent connection controls at most one live Aimer session, and that choice c
 
 The choice belongs to one connection. Agents that share a workspace host each follow their own session, so one agent attaching, or detaching, does not move another. A session of another project can be attached by ID; the Rust, Cargo and documentation tools keep working on the workspace the server was started for.
 
-### Rust engine configuration
+### Cargo and crate documentation
 
-Rust code tools load the embedded IDE engine on the first request. A custom proc-macro helper path can override the bundled helper, and Cargo network policy can be set in `~/.aimer/config.toml`:
+Cargo network policy for MCP tools can be set in `~/.aimer/config.toml`:
 
 ```toml
-[mcp.rust_analyzer]
-# Optional; overrides the helper bundled in Aimer.
-proc_macro_server_path = "/path/to/rust-analyzer-proc-macro-srv"
-# Defaults to false. When false, Cargo calls made by Rust MCP tools run offline.
+[mcp]
+# Defaults to false. When false, Cargo calls made by MCP tools run offline.
 allow_network = false
 ```
 
-The embedded engine loads when `start_lsp` runs. The rust-analyzer tools (search_symbols, get_document_symbols, completion, get_code_lenses, find_definition, find_declaration, find_references, find_implementations, type_definition, hover, document_highlights, signature_help, prepare_rename, inlay_hints, get_diagnostics, get_call_hierarchy, expand_macro, get_code_actions, rename_symbol, preview_code_action, format) are not listed until then, and the server sends a tool-list-changed notification once the engine is ready. `start_lsp`, the file and Cargo tools, `preview_edit`, and `apply_edit` are always listed. A hidden tool that is called anyway still loads the engine itself. It updates indexed Rust files as they change and reloads the Cargo workspace after manifest, build-script, or source-structure changes. Procedural macros run in the bundled matching helper process; Aimer extracts it to a private temporary directory for the lifetime of the MCP process. Builds without `bundled-proc-macro` need a helper beside `aimer` or a configured `proc_macro_server_path`. `check` runs Clippy directly with all warnings denied; `cargo_check` and `cargo_test` run their corresponding Cargo commands; `cargo_run` builds and runs a binary or example in the foreground. These Cargo tools return bounded results and filter routine build progress; `cargo_run` also filters and counts Rust/build-script warnings. Code edits are returned as previews and are only written after `apply_edit`; stale previews are rejected. Manifest previews preserve existing TOML comments and formatting, and applying one schedules an embedded workspace reload on the next Rust request. Cargo commands run offline unless the network setting opts in. Existing docs.rs tools retain their separate network and cache behavior.
-
-Range formatting uses rustfmt's unstable file-range support and invokes
-`rustup run nightly rustfmt`; whole-file formatting uses the toolchain's regular
-`rustfmt`.
+`check` runs Clippy directly with all warnings denied; `cargo_check` and `cargo_test` run their corresponding Cargo commands; `cargo_run` builds and runs a binary or example in the foreground. These Cargo tools return bounded results and filter routine build progress; `cargo_run` also filters and counts Rust/build-script warnings. File and manifest edits are returned as previews and are only written after `apply_edit`; stale previews are rejected, and manifest previews preserve existing TOML comments and formatting. Cargo commands run offline unless `allow_network` opts in. Crate documentation tools retain their separate network and cache behavior.
 
 The same documentation features are available directly from the CLI. It prints JSON, which makes the output easy to pipe into other tools:
 

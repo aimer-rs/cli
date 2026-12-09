@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tokio::process::Command;
 use tokio::time::{interval, timeout};
 
-use super::super::mcp_ra::McpProgressReporter;
+use super::super::mcp_workspace::McpProgressReporter;
 use super::super::run::cargo_message::{CargoMessage, DiagnosticLevel};
 use super::common::{CARGO_TIMEOUT, MAX_TOOL_OUTPUT_BYTES, bounded_text, find_lockfile};
 use super::metadata::normalize_path;

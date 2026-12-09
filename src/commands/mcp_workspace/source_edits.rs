@@ -1,4 +1,3 @@
-use super::macro_references::MacroReferenceReport;
 use super::*;
 
 #[derive(Debug)]
@@ -29,113 +28,12 @@ pub(super) fn preview_file_action(file: &PreviewFile) -> &'static str {
 #[derive(Debug)]
 pub(super) struct EditPreview {
     pub(super) files: Vec<PreviewFile>,
-    pub(super) macro_reference_candidates: Option<MacroReferenceReport>,
     pub(super) manifest_validation: Option<Value>,
     pub(super) source_validation: Option<Value>,
     pub(super) applicable: bool,
     pub(super) created_at: Instant,
     /// Client that created the preview; only that client may apply it.
     pub(super) owner: String,
-}
-
-pub(super) async fn workspace_edit_files(
-    root: &Path,
-    edit: &Value,
-) -> anyhow::Result<Vec<PreviewFile>> {
-    let root = root
-        .canonicalize()
-        .context("resolving project root for workspace edit")?;
-    let mut grouped: HashMap<PathBuf, Vec<Value>> = HashMap::new();
-    if let Some(changes) = edit.get("changes").and_then(Value::as_object) {
-        for (uri, edits) in changes {
-            let path = reqwest::Url::parse(uri)
-                .ok()
-                .and_then(|url| url.to_file_path().ok())
-                .ok_or_else(|| anyhow!("rust-analyzer returned a non-file edit URI"))?;
-            grouped
-                .entry(path)
-                .or_default()
-                .extend(edits.as_array().cloned().unwrap_or_default());
-        }
-    }
-    if let Some(changes) = edit.get("documentChanges").and_then(Value::as_array) {
-        for change in changes {
-            let Some(document) = change.get("textDocument") else {
-                bail!("workspace edit contains a file operation that Aimer cannot preview");
-            };
-            let uri = document
-                .get("uri")
-                .and_then(Value::as_str)
-                .ok_or_else(|| anyhow!("workspace edit omitted document URI"))?;
-            let path = reqwest::Url::parse(uri)
-                .ok()
-                .and_then(|url| url.to_file_path().ok())
-                .ok_or_else(|| anyhow!("rust-analyzer returned a non-file edit URI"))?;
-            grouped.entry(path).or_default().extend(
-                change
-                    .get("edits")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default(),
-            );
-        }
-    }
-
-    let mut files = Vec::new();
-    for (path, edits) in grouped {
-        let canonical = path
-            .canonicalize()
-            .with_context(|| format!("resolving edit file '{}' ", path.display()))?;
-        if !canonical.starts_with(&root) {
-            bail!("workspace edit targets a file outside the selected project");
-        }
-        let before = tokio::fs::read(&canonical).await?;
-        let mut text = String::from_utf8(before.clone())
-            .context("rust-analyzer edit targeted a non-UTF-8 file")?;
-        let mut indexed = Vec::new();
-        for edit in edits {
-            let range = edit
-                .get("range")
-                .ok_or_else(|| anyhow!("text edit omitted range"))?;
-            let start = source_offset(&text, range.get("start").unwrap_or(&Value::Null))?;
-            let end = source_offset(&text, range.get("end").unwrap_or(&Value::Null))?;
-            if start > end
-                || end > text.len()
-                || !text.is_char_boundary(start)
-                || !text.is_char_boundary(end)
-            {
-                bail!("rust-analyzer returned an invalid text edit range");
-            }
-            indexed.push((
-                start,
-                end,
-                edit.get("newText")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-            ));
-        }
-        indexed.sort_by_key(|(start, _, _)| std::cmp::Reverse(*start));
-        for (start, end, replacement) in indexed {
-            text.replace_range(start..end, &replacement);
-        }
-        let relative = canonical
-            .strip_prefix(&root)?
-            .to_string_lossy()
-            .replace('\\', "/");
-        let after = text.into_bytes();
-        let (_, diff_truncated) = unified_diff_with_flag(&before, &after);
-        files.push(PreviewFile {
-            path: canonical,
-            relative,
-            before: Some(before),
-            after: Some(after),
-            before_permissions: Some(tokio::fs::metadata(&path).await?.permissions()),
-            diff_truncated,
-        });
-    }
-    files.sort_by(|left, right| left.relative.cmp(&right.relative));
-    Ok(files)
 }
 
 pub(super) fn unified_diff(before: &[u8], after: &[u8]) -> String {
@@ -183,7 +81,7 @@ pub(super) fn unified_diff_with_flag(before: &[u8], after: &[u8]) -> (String, bo
     (diff, truncated)
 }
 
-pub(super) async fn replace_file_atomically(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+async fn replace_file_atomically(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     let parent = path
         .parent()
         .ok_or_else(|| anyhow!("file has no parent directory"))?;
@@ -206,7 +104,7 @@ pub(super) async fn replace_file_atomically(path: &Path, bytes: &[u8]) -> anyhow
     Ok(())
 }
 
-pub(super) async fn create_file_atomically(
+async fn create_file_atomically(
     path: &Path,
     bytes: &[u8],
     permissions: Option<&std::fs::Permissions>,
@@ -232,7 +130,7 @@ pub(super) async fn create_file_atomically(
     Ok(())
 }
 
-pub(super) async fn delete_file_atomically(path: &Path) -> anyhow::Result<()> {
+async fn delete_file_atomically(path: &Path) -> anyhow::Result<()> {
     let parent = path
         .parent()
         .ok_or_else(|| anyhow!("file has no parent directory"))?;

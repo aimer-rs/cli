@@ -20,39 +20,15 @@ pub(super) fn encode(operation: &str, result: anyhow::Result<Value>) -> CallTool
             };
             let (code, phase) = if lower_message.starts_with("workspace is busy") {
                 ("busy", "lock")
-            } else if operation == "check"
-                && (lower_message.contains("check_start_timeout")
-                    || lower_message.contains("did not start flycheck"))
-            {
-                ("check_start_timeout", "start")
-            } else if operation == "check" && lower_message.contains("check_runner_unavailable") {
-                ("check_runner_unavailable", "runner")
-            } else if operation == "check"
-                && (lower_message.contains("check_timeout")
-                    || lower_message.contains("flycheck timed out")
-                    || lower_message.contains("timed out waiting for rust-analyzer"))
-            {
-                ("check_timeout", "execution")
             } else if lower_message.contains("no live aimer session is attached") {
                 ("session_unavailable", "attachment")
-            } else if lower_message.contains("did not report a ready workspace")
-                || (lower_message.contains("workspace") && lower_message.contains("index"))
-            {
-                ("workspace_not_ready", "indexing")
-            } else if lower_message.contains("starting rust-analyzer")
-                || lower_message.contains("could not start rust-analyzer")
-            {
-                ("lsp_start_failed", "startup")
             } else if lower_message.contains("timed out") || lower_message.contains("timeout") {
                 ("timeout", "execution")
             } else if lower_message.contains("must not be empty")
                 || lower_message.contains("must be")
                 || lower_message.contains("invalid")
-                || lower_message.contains("unknown rust symbol kind")
             {
                 ("invalid_argument", "validation")
-            } else if lower_message.contains("rust-analyzer") {
-                ("lsp_error", "lsp_request")
             } else {
                 ("operation_failed", "execution")
             };

@@ -166,8 +166,8 @@ enum Commands {
         /// (same as AIMER_MCP_FULL_OUTPUT=1).
         #[arg(long, conflicts_with_all = ["install", "json", "toml"])]
         full_output: bool,
-        /// Serve this client in its own process instead of sharing one
-        /// analysis engine with other agents on the same workspace.
+        /// Serve this client in its own process instead of sharing the
+        /// workspace host with other agents on the same workspace.
         #[arg(long, conflicts_with_all = ["install", "json", "toml", "host"])]
         standalone: bool,
         /// Run as the shared workspace host (started automatically).
@@ -175,7 +175,7 @@ enum Commands {
         host: bool,
     },
 
-    /// Install Aimer's Rust workflow skill for one or more coding agents.
+    /// Install Aimer's app workflow skill for one or more coding agents.
     Skill {
         /// Install the user-level skill for one or more agents. Without an
         /// agent, lists the supported agents.

@@ -7,26 +7,10 @@ resolver = "3"
 build = "build.rs"
 
 [features]
-# The default build includes the MCP server but does not bundle the
-# proc-macro helper; opt in with `bundled-proc-macro`.
+# The default build includes the `aimer mcp` server.
 default = ["mcp"]
-# The `aimer mcp` server and the embedded rust-analyzer IDE engine behind it.
-mcp = [
-  "dep:rmcp",
-  "dep:unicode-ident",
-  "dep:unicode-properties",
-  "dep:ra_ap_ide",
-  "dep:ra_ap_ide_db",
-  "dep:ra_ap_hir",
-  "dep:ra_ap_load_cargo",
-  "dep:ra_ap_project_model",
-  "dep:ra_ap_vfs",
-  "dep:ra_ap_proc_macro_api",
-]
-# Bundle the matching Rust Analyzer proc-macro server in the Aimer executable.
-bundled-proc-macro = ["mcp"]
-# Expose the legacy LSP-shaped tool surface from the MCP server.
-legacy-lsp = ["mcp"]
+# The `aimer mcp` server.
+mcp = ["dep:rmcp"]
 
 
 [[bin]]
@@ -42,16 +26,6 @@ aimer_config.workspace = true
 aimer_prendre.workspace = true
 
 # Non-local
-ra_ap_ide = { package = "ide", git = "https://github.com/aimer-rs/aimer-rust-analyzer", branch = "release", optional = true }
-ra_ap_ide_db = { package = "ide-db", git = "https://github.com/aimer-rs/aimer-rust-analyzer", branch = "release", optional = true }
-ra_ap_hir = { package = "hir", git = "https://github.com/aimer-rs/aimer-rust-analyzer", branch = "release", optional = true }
-ra_ap_load_cargo = { package = "load-cargo", git = "https://github.com/aimer-rs/aimer-rust-analyzer", branch = "release", optional = true }
-ra_ap_project_model = { package = "project-model", git = "https://github.com/aimer-rs/aimer-rust-analyzer", branch = "release", optional = true }
-ra_ap_vfs = { package = "vfs", git = "https://github.com/aimer-rs/aimer-rust-analyzer", branch = "release", optional = true }
-ra_ap_proc_macro_api = { package = "proc-macro-api", git = "https://github.com/aimer-rs/aimer-rust-analyzer", branch = "release", optional = true }
-# ra-ap-rustc_lexer requires these generated Unicode tables to use the same version.
-unicode-ident = { version = "=1.0.24", optional = true }
-unicode-properties = { version = "=0.1.4", optional = true }
 unicode-width = "0.2.2"
 tokio = { workspace = true, features = [
   "rt-multi-thread",
@@ -95,9 +69,6 @@ semver.workspace = true
 hex.workspace = true
 image.workspace = true
 syn.workspace = true
-quote.workspace = true
-notify.workspace = true
-proc-macro2.workspace = true
 regex.workspace = true
 
 
@@ -156,7 +127,6 @@ ratatui = "0.30.2"
 ansi-to-tui = "8.0.1"
 arboard = "3.6.1"
 clap_complete = { version = "4.6.7", features = ["unstable-dynamic"] }
-notify = "9.0.0-rc.4"
 thiserror = "2.0.18"
 anyhow = "1.0.103"
 toml = "1.1.2+spec-1.1.0"
@@ -172,7 +142,5 @@ hex = "0.4.3"
 image = { version = "0.25.10", default-features = false, features = ["png", "ico"] }
 ring = "0.17.14"
 subtle = "2.6.1"
-syn = { version = "2.0.118", features = ["full", "visit", "visit-mut"] }
-quote = "1.0.47"
-proc-macro2 = { version = "1.0.106", features = ["span-locations"] }
+syn = { version = "2.0.118", features = ["full"] }
 regex = "1.13.1"

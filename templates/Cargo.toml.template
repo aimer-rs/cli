@@ -8,7 +8,12 @@ path="src/main.rs"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
-aimer = {git="https://github.com/Cottons29/aimer.git", branch = "1.97.1-alpha-3"}
+aimer = {git="https://github.com/aimer-rs/aimer.git", branch = "main"}
+
+# Aimer's SIMD kernels run on hot paths such as hit testing. Built unoptimized they are
+# many times slower, so debug builds optimize this one package.
+[profile.dev.package.aimer_simd]
+opt-level = 3
 
 [profile.release]
 strip = true

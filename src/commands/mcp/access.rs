@@ -1,5 +1,5 @@
 //! Access classes and the per-workspace gate that lets many MCP clients share
-//! one analysis engine: any number of read tools run together, while a write
+//! one workspace host: any number of read tools run together, while a write
 //! tool runs alone.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -16,9 +16,9 @@ const BUILD_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(300);
 pub(super) enum Access {
     /// Pure queries and previews; compatible with every other read.
     Read,
-    /// Cargo and flycheck runs: compatible with reads, exclusive among builds.
+    /// Cargo and Clippy runs: compatible with reads, exclusive among builds.
     Build,
-    /// Changes workspace files or the analysis root; runs alone.
+    /// Changes workspace files; runs alone.
     Write,
     /// Controls the running Aimer app; exclusive among session controls.
     Session,
@@ -28,7 +28,7 @@ pub(super) enum Access {
 /// so a new tool is safe until it is classified.
 pub(super) fn access_class(tool: &str) -> Access {
     match tool {
-        "apply_edit" | "start_lsp" => Access::Write,
+        "apply_edit" => Access::Write,
         "cargo_check" | "cargo_test" | "cargo_run" | "check" => Access::Build,
         "restart_project"
         | "stop_project"
@@ -54,30 +54,9 @@ pub(super) fn access_class(tool: &str) -> Access {
         "get_manifest"
         | "get_project_metadata"
         | "preview_manifest_edit"
-        | "get_code_actions"
-        | "rename_symbol"
-        | "preview_code_action"
         | "preview_edit"
-        | "format"
-        | "search_symbols"
         | "search_text"
         | "inspect_file"
-        | "get_document_symbols"
-        | "completion"
-        | "get_code_lenses"
-        | "find_definition"
-        | "find_declaration"
-        | "find_references"
-        | "find_implementations"
-        | "type_definition"
-        | "hover"
-        | "document_highlights"
-        | "signature_help"
-        | "prepare_rename"
-        | "inlay_hints"
-        | "get_diagnostics"
-        | "get_call_hierarchy"
-        | "expand_macro"
         | "status"
         // Only change which session this connection controls.
         | "list_sessions"
@@ -271,7 +250,6 @@ mod tests {
         assert_eq!(access_class("search_text"), Access::Read);
         assert_eq!(access_class("preview_edit"), Access::Read);
         assert_eq!(access_class("apply_edit"), Access::Write);
-        assert_eq!(access_class("start_lsp"), Access::Write);
         assert_eq!(access_class("cargo_test"), Access::Build);
         assert_eq!(access_class("restart_project"), Access::Session);
         assert_eq!(access_class("brand_new_tool"), Access::Write);
@@ -280,8 +258,8 @@ mod tests {
     #[tokio::test]
     async fn reads_share_and_a_write_is_alone() {
         let gate = WorkspaceGate::default();
-        let first = gate.acquire(Access::Read, "hover", "a").await.unwrap();
-        let second = gate.acquire(Access::Read, "hover", "b").await.unwrap();
+        let first = gate.acquire(Access::Read, "search_text", "a").await.unwrap();
+        let second = gate.acquire(Access::Read, "search_text", "b").await.unwrap();
         let blocked = tokio::time::timeout(
             Duration::from_millis(50),
             gate.acquire(Access::Write, "apply_edit", "c"),
@@ -296,7 +274,7 @@ mod tests {
         assert_eq!(gate.holders().0.as_deref(), Some("apply_edit for client c"));
         let read_waits = tokio::time::timeout(
             Duration::from_millis(50),
-            gate.acquire(Access::Read, "hover", "a"),
+            gate.acquire(Access::Read, "search_text", "a"),
         )
         .await;
         assert!(read_waits.is_err(), "reads wait while a write runs");
@@ -321,7 +299,7 @@ mod tests {
             .acquire(Access::Build, "cargo_test", "a")
             .await
             .unwrap();
-        let _read = gate.acquire(Access::Read, "hover", "b").await.unwrap();
+        let _read = gate.acquire(Access::Read, "search_text", "b").await.unwrap();
         let second = tokio::time::timeout(
             Duration::from_millis(50),
             gate.acquire(Access::Build, "check", "b"),

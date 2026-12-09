@@ -14,9 +14,10 @@ listed first.
 
 ## Table of contents
 
-| Version                                   | Status      | Highlights                                                  |
-|-------------------------------------------|-------------|-------------------------------------------------------------|
-| [26.0.0-dev.2](changelogs/26.0.0-dev.2.md) | Development | `aimer input`, `aimer screenshot` and MCP tools to drive and see the running app, `update` and `components` commands |
+| Version                                   | Status      |
+|-------------------------------------------|-------------|
+| [26.0.0-beta-1](changelogs/26.0.0-beta-1.md) | Published |
+| [26.0.0-beta-2](changelogs/26.0.0-beta-2.md) | Development | 
 
 ## Adding a new release
 

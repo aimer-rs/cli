@@ -2,21 +2,16 @@ mod access;
 mod cargo_tools;
 mod compact;
 mod edit_tools;
+mod file_tools;
 mod host;
-mod ide_tools;
-mod implementation_results;
 mod input_tools;
 mod locations;
 mod markdown;
-mod navigation_tools;
 mod portable_schema;
-mod position;
 mod project_tools;
-mod rust_response;
 mod session_helpers;
 mod session_link;
 mod session_tools;
-mod symbol_metadata;
 mod tool_listing;
 mod tool_result;
 mod trim;
@@ -26,11 +21,8 @@ pub use host::ServeMode;
 use access::{WorkspaceGate, access_class};
 use compact::{FULL_OUTPUT_SCOPE, compact, full_output_enabled};
 use markdown::{error_markdown, to_markdown};
-use position::*;
-use rust_response::*;
 use session_helpers::*;
 use session_link::{LinkMode, SessionLink};
-use symbol_metadata::symbol_metadata;
 use tool_listing::{ToolAvailability, offered_tools};
 use tool_result::*;
 
@@ -54,10 +46,9 @@ use super::mcp_cargo::{
     run_cargo, run_cargo_binary, run_clippy,
 };
 use super::mcp_docs::{DocsRsClient, GetCrateDocsArguments, SearchCrateDocsArguments};
-use super::mcp_ra::{
-    InspectFilePattern, InspectFileRange, McpProgressReporter, RustAnalyzerBridge,
-    SourceFileChange, compact_document_symbols, inspect_file, normalize_bounded, normalize_result,
-    search_text,
+use super::mcp_workspace::{
+    CLIENT_ID, InspectFilePattern, InspectFileRange, McpProgressReporter, SourceFileChange,
+    WorkspaceEdits, inspect_file, search_text,
 };
 use super::sessions::resolve_project_path;
 use crate::resource_monitor::ResourceRecordStore;
@@ -118,18 +109,6 @@ struct ResourceRecordingArguments {
     #[serde(default)]
     cursor: Option<u64>,
     /// Maximum samples to return (1–2000).
-    #[serde(default)]
-    limit: Option<usize>,
-}
-
-#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
-struct RustSearchSymbolsArguments {
-    /// Fuzzy symbol name or path. Exact case-insensitive name/path matches are ranked first.
-    query: String,
-    /// Optional Rust symbol kind, such as function, struct, enum, trait, or module.
-    #[serde(default)]
-    kind: Option<String>,
-    /// Maximum results (1–200; defaults to 50).
     #[serde(default)]
     limit: Option<usize>,
 }
@@ -197,91 +176,6 @@ struct RustInspectFileSearchArguments {
     context_after: Option<usize>,
 }
 
-#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
-struct RustFileArguments {
-    /// Project-relative Rust source path.
-    file: String,
-}
-
-#[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
-struct RustDocumentSymbolsArguments {
-    /// Project-relative Rust source path.
-    file: String,
-    /// Maximum nested symbol depth (0–8; defaults to 2).
-    #[serde(default)]
-    #[schemars(range(max = 8))]
-    max_depth: Option<usize>,
-    /// Keep only these Rust symbol kinds, plus matching ancestors for context.
-    #[serde(default)]
-    kinds: Vec<String>,
-    /// Case-insensitive substring matched against symbol names and details.
-    #[serde(default)]
-    name_filter: Option<String>,
-    /// Include local variable symbols, which are omitted by default.
-    #[serde(default)]
-    include_variables: bool,
-    /// Include field symbols, which are omitted by default.
-    #[serde(default)]
-    include_fields: bool,
-}
-
-#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
-struct RustPositionArguments {
-    /// Project-relative Rust source path.
-    file: String,
-    /// 1-based source line.
-    line: u32,
-    /// 1-based UTF-16 code-unit column, matching LSP positions.
-    column: u32,
-}
-
-#[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
-struct RustImplementationsArguments {
-    /// Project-relative Rust source path. Use with line and column instead of symbol_path.
-    #[serde(default)]
-    file: Option<String>,
-    /// 1-based source line for position-based lookup.
-    #[serde(default)]
-    line: Option<u32>,
-    /// 1-based UTF-16 code-unit column for position-based lookup.
-    #[serde(default)]
-    column: Option<u32>,
-    /// Rust symbol path such as `aimer_widget::Drawable`; alternative to file/line/column.
-    #[serde(default)]
-    symbol_path: Option<String>,
-    /// Maximum results per page (1–200; defaults to 50).
-    #[serde(default)]
-    #[schemars(range(min = 1, max = 200))]
-    limit: Option<usize>,
-    /// Zero-based result offset.
-    #[serde(default)]
-    #[schemars(range(max = 1000000))]
-    offset: Option<usize>,
-    /// Optional simple glob to restrict result paths, for example `crates/*/src/**/*.rs`.
-    #[serde(default)]
-    file_glob: Option<String>,
-    /// Include implementations inside `#[cfg(test)]` and test directories. Defaults to false.
-    #[serde(default)]
-    include_tests: bool,
-}
-
-#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
-struct RustCompletionArguments {
-    /// Project-relative Rust source path.
-    file: String,
-    /// 1-based source line.
-    line: u32,
-    /// 1-based UTF-16 code-unit column, matching LSP positions.
-    column: u32,
-    /// Maximum suggestions (1–200; defaults to 50).
-    #[serde(default)]
-    #[schemars(range(min = 1, max = 200))]
-    limit: Option<usize>,
-    /// Include shortened documentation for suggestions. Defaults to false.
-    #[serde(default)]
-    include_documentation: bool,
-}
-
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 struct RustProjectMetadataArguments {
     /// `summary` by default; use `full` for all bounded Cargo package and resolution metadata.
@@ -296,77 +190,9 @@ struct RustDiagnosticsArguments {
     file: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct RustStartLspArguments {
-    /// Optional absolute path, or path relative to the currently selected Rust project.
-    #[serde(default)]
-    project_path: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
-struct RustCallHierarchyArguments {
-    /// Project-relative Rust source path.
-    file: String,
-    /// 1-based source line.
-    line: u32,
-    /// 1-based UTF-16 code-unit column, matching LSP positions.
-    column: u32,
-    /// `incoming` for callers or `outgoing` for callees.
-    direction: String,
-}
-
-#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
-struct RustRangeArguments {
-    /// Project-relative Rust source path.
-    file: String,
-    /// 1-based range start line and UTF-16 code-unit column.
-    start_line: u32,
-    start_column: u32,
-    /// 1-based range end line and UTF-16 code-unit column.
-    end_line: u32,
-    end_column: u32,
-}
-
-#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
-struct RustFormatRangeArguments {
-    /// 1-based range start line and UTF-16 code-unit column.
-    start_line: u32,
-    start_column: u32,
-    /// 1-based range end line and UTF-16 code-unit column.
-    end_line: u32,
-    end_column: u32,
-}
-
-#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
-struct RustFormatArguments {
-    /// Project-relative Rust source path.
-    file: String,
-    /// Optional range to format. Omit to format the whole file.
-    #[serde(default)]
-    range: Option<RustFormatRangeArguments>,
-}
-
-#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
-struct RustRenameArguments {
-    /// Project-relative Rust source path.
-    file: String,
-    /// 1-based source line and column of the symbol.
-    line: u32,
-    column: u32,
-    /// New Rust identifier name.
-    new_name: String,
-}
-
-#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
-struct RustCodeActionPreviewArguments {
-    /// Opaque action_id returned by get_code_actions.
-    action_id: String,
-}
-
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 struct RustApplyEditArguments {
-    /// Opaque preview_id returned by a Rust code, source-edit, or manifest preview tool.
+    /// Opaque preview_id returned by a source-edit or manifest preview tool.
     preview_id: String,
 }
 
@@ -382,11 +208,11 @@ struct AimerMcpServer {
     link: Arc<SessionLink>,
     docs: DocsRsClient,
     project_root: PathBuf,
-    rust_analyzer: RustAnalyzerBridge,
+    edits: WorkspaceEdits,
     resource_capture_lock: Arc<tokio::sync::Mutex<()>>,
     /// Orders tool calls from every client sharing this workspace.
     gate: WorkspaceGate,
-    /// Identity of the connected client; scopes previews and code actions.
+    /// Identity of the connected client; scopes previews.
     client_id: String,
     /// Whether this client asked for unabridged output.
     full_output: bool,
@@ -420,15 +246,14 @@ impl AimerMcpServer {
             Self::project_tool_router()
                 + Self::session_tool_router()
                 + Self::input_tool_router()
-                + Self::ide_tool_router()
+                + Self::file_tool_router()
                 + Self::cargo_tool_router()
-                + Self::navigation_tool_router()
                 + Self::edit_tool_router(),
         )
     }
 }
 
-const INSTRUCTIONS: &str = "Call these tools through your MCP client's native tool interface. Do not start `aimer mcp` yourself or write JSON-RPC or scripts to talk to it; if the tools are not available in your tool list, say so instead. LSP calls may report indexing progress; wait for the result. Readiness failures are explicit. The tools that drive the running app (clicks, keys, typing, scrolling, touch, screenshots) are listed only while an app is connected to the session, and the rust-analyzer tools (navigation, hover, diagnostics, rename, code actions, formatting) are listed only after `start_lsp` has loaded the engine; the tool list changes when either happens. Session tools act on the session this connection controls: with exactly one live session for the workspace it is attached automatically, even when it starts after this server; otherwise call `list_sessions` and `attach_session`.";
+const INSTRUCTIONS: &str = "Call these tools through your MCP client's native tool interface. Do not start `aimer mcp` yourself or write JSON-RPC or scripts to talk to it; if the tools are not available in your tool list, say so instead. Cargo calls may report build progress; wait for the result. The tools that drive the running app (clicks, keys, typing, scrolling, touch, screenshots) are listed only while an app is connected to the session, and the tool list changes when that happens. Session tools act on the session this connection controls: with exactly one live session for the workspace it is attached automatically, even when it starts after this server; otherwise call `list_sessions` and `attach_session`.";
 
 /// How often the server looks at whether an app is connected, to tell the client
 /// when its tool list has changed.
@@ -440,8 +265,7 @@ impl rmcp::ServerHandler for AimerMcpServer {
         rmcp::model::ServerConfig::new(
             rmcp::model::ServerCapabilities::builder()
                 .enable_tools()
-                // The app tools come and go with the app, and the language tools
-                // appear once the engine has started.
+                // The app tools come and go with the app.
                 .enable_tool_list_changed()
                 .build(),
         )
@@ -508,7 +332,7 @@ impl rmcp::ServerHandler for AimerMcpServer {
         };
         let router = Self::tool_router();
         let call = router.call(ToolCallContext::new(self, request, context));
-        let response = super::mcp_ra::CLIENT_ID
+        let response = CLIENT_ID
             .scope(
                 self.client_id.clone(),
                 FULL_OUTPUT_SCOPE.scope(self.full_output, call),
@@ -524,7 +348,6 @@ impl AimerMcpServer {
     async fn availability(&self) -> ToolAvailability {
         ToolAvailability {
             app_connected: self.app_connected().await,
-            lsp_started: self.rust_analyzer.lsp_started(),
         }
     }
 
@@ -553,45 +376,6 @@ impl AimerMcpServer {
         })
         .await
         .unwrap_or(false)
-    }
-
-    async fn rust_position_request(
-        &self,
-        method: &str,
-        arguments: RustPositionArguments,
-        progress: &McpProgressReporter,
-    ) -> CallToolResult {
-        encode(
-            method,
-            self.rust_position_request_value(method, arguments, Value::Null, progress)
-                .await,
-        )
-    }
-
-    async fn rust_position_request_value(
-        &self,
-        method: &str,
-        arguments: RustPositionArguments,
-        extra: Value,
-        progress: &McpProgressReporter,
-    ) -> anyhow::Result<Value> {
-        let (uri, source) = self
-            .rust_analyzer
-            .sync_document(Path::new(&arguments.file), progress)
-            .await?;
-        let position = lsp_position(&source, arguments.line, arguments.column)?;
-        let mut params = json!({
-            "textDocument": { "uri": uri },
-            "position": position
-        });
-        if let (Some(params), Some(extra)) = (params.as_object_mut(), extra.as_object()) {
-            params.extend(extra.clone());
-        }
-        let result = self.rust_analyzer.request(method, params, progress).await?;
-        Ok(normalize_bounded(
-            &self.rust_analyzer.project_root(),
-            &result,
-        ))
     }
 
     /// The session this connection controls now; in automatic mode, the
@@ -736,7 +520,7 @@ impl Drop for ResourceIntervalRestore {
 /// Run the MCP stdio adapter for a selected Aimer session.
 ///
 /// In [`ServeMode::Shared`] (without `--attach`) this process becomes a thin
-/// proxy to the workspace host so several agents share one analysis engine;
+/// proxy to the workspace host so several agents share one workspace gate;
 /// it falls back to serving standalone when no host can be reached.
 pub fn execute(
     project: Option<PathBuf>,
@@ -772,8 +556,7 @@ pub fn execute(
         },
     ));
     let docs = DocsRsClient::new(project_root.clone())?;
-    let rust_analyzer =
-        RustAnalyzerBridge::new(project_root.clone(), crate::config::rust_analyzer_config());
+    let edits = WorkspaceEdits::new(project_root.clone(), crate::config::mcp_allow_network());
     let host_mode = mode == ServeMode::Host;
     let runtime = if host_mode {
         tokio::runtime::Builder::new_multi_thread()
@@ -790,7 +573,7 @@ pub fn execute(
             link,
             docs,
             project_root,
-            rust_analyzer,
+            edits,
             resource_capture_lock: Arc::new(tokio::sync::Mutex::new(())),
             gate: WorkspaceGate::default(),
             client_id: "stdio".to_owned(),

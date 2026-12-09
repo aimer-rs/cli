@@ -10,7 +10,7 @@ impl AimerMcpServer {
         &self,
         Parameters(arguments): Parameters<ManifestReadArguments>,
     ) -> CallToolResult {
-        let result = read_manifest(&self.rust_analyzer.project_root(), arguments).await;
+        let result = read_manifest(self.edits.project_root(), arguments).await;
         encode("get_manifest", result)
     }
 
@@ -23,12 +23,12 @@ impl AimerMcpServer {
         Parameters(arguments): Parameters<RustProjectMetadataArguments>,
     ) -> CallToolResult {
         let result = read_project_metadata_with_detail(
-            &self.rust_analyzer.project_root(),
-            self.rust_analyzer.allow_network(),
+            self.edits.project_root(),
+            self.edits.allow_network(),
             arguments.detail,
         )
         .await
-        .and_then(|value| metadata_failure(value, self.rust_analyzer.allow_network()));
+        .and_then(|value| metadata_failure(value, self.edits.allow_network()));
         encode("get_project_metadata", result)
     }
 
@@ -41,7 +41,7 @@ impl AimerMcpServer {
         Parameters(arguments): Parameters<ManifestEditArguments>,
         context: RequestContext<RoleServer>,
     ) -> CallToolResult {
-        let root = self.rust_analyzer.project_root();
+        let root = self.edits.project_root();
         let progress = McpProgressReporter::from_context(&context);
         let result = async {
             let root = root
@@ -49,7 +49,7 @@ impl AimerMcpServer {
                 .context("resolving selected Rust project root")?;
             let candidate = prepare_manifest_edit(
                 &root,
-                self.rust_analyzer.allow_network(),
+                self.edits.allow_network(),
                 arguments,
                 Some(&progress),
             )
@@ -58,7 +58,7 @@ impl AimerMcpServer {
                 .manifest
                 .strip_prefix(&root)
                 .context("manifest is outside the selected Rust project")?;
-            self.rust_analyzer
+            self.edits
                 .prepare_manifest_content_preview(
                     relative_manifest,
                     &candidate.before,
@@ -74,7 +74,7 @@ impl AimerMcpServer {
 
     #[tool(
         name = "cargo_check",
-        description = "Run cargo check for the selected workspace or package. Returns Cargo's actual exit code and bounded output; filters and counts rustc warnings and routine Compiling/Checking/Finished progress lines. Cargo runs offline unless the existing rust-analyzer network setting opts in."
+        description = "Run cargo check for the selected workspace or package. Returns Cargo's actual exit code and bounded output; filters and counts rustc warnings and routine Compiling/Checking/Finished progress lines. Cargo runs offline unless user config opts in to network access."
     )]
     async fn rust_cargo_check(
         &self,
@@ -83,8 +83,8 @@ impl AimerMcpServer {
     ) -> CallToolResult {
         let progress = McpProgressReporter::from_context(&context);
         let result = run_cargo(
-            &self.rust_analyzer.project_root(),
-            self.rust_analyzer.allow_network(),
+            self.edits.project_root(),
+            self.edits.allow_network(),
             false,
             arguments,
             Some(&progress),
@@ -95,7 +95,7 @@ impl AimerMcpServer {
 
     #[tool(
         name = "cargo_test",
-        description = "Run cargo test for the selected workspace or package, optionally with a test name filter. Returns Cargo's actual exit code and bounded output; filters and counts rustc warnings and routine Compiling/Checking/Finished progress lines. Cargo runs offline unless the existing rust-analyzer network setting opts in."
+        description = "Run cargo test for the selected workspace or package, optionally with a test name filter. Returns Cargo's actual exit code and bounded output; filters and counts rustc warnings and routine Compiling/Checking/Finished progress lines. Cargo runs offline unless user config opts in to network access."
     )]
     async fn rust_cargo_test(
         &self,
@@ -104,8 +104,8 @@ impl AimerMcpServer {
     ) -> CallToolResult {
         let progress = McpProgressReporter::from_context(&context);
         let result = run_cargo(
-            &self.rust_analyzer.project_root(),
-            self.rust_analyzer.allow_network(),
+            self.edits.project_root(),
+            self.edits.allow_network(),
             true,
             arguments,
             Some(&progress),
@@ -116,7 +116,7 @@ impl AimerMcpServer {
 
     #[tool(
         name = "cargo_run",
-        description = "Build and run the selected project's default binary, a named binary, or an example. Program arguments are passed after `--`. Runs in the foreground with a 60-second default timeout (up to 300 seconds); returns bounded program output and the real exit code. Rust/build-script warnings and routine Cargo build progress are filtered and counted. Cargo runs offline unless the existing rust-analyzer network setting opts in."
+        description = "Build and run the selected project's default binary, a named binary, or an example. Program arguments are passed after `--`. Runs in the foreground with a 60-second default timeout (up to 300 seconds); returns bounded program output and the real exit code. Rust/build-script warnings and routine Cargo build progress are filtered and counted. Cargo runs offline unless user config opts in to network access."
     )]
     async fn rust_cargo_run(
         &self,
@@ -125,8 +125,8 @@ impl AimerMcpServer {
     ) -> CallToolResult {
         let progress = McpProgressReporter::from_context(&context);
         let result = run_cargo_binary(
-            &self.rust_analyzer.project_root(),
-            self.rust_analyzer.allow_network(),
+            self.edits.project_root(),
+            self.edits.allow_network(),
             arguments,
             Some(&progress),
         )
@@ -145,8 +145,8 @@ impl AimerMcpServer {
     ) -> CallToolResult {
         let progress = McpProgressReporter::from_context(&context);
         let result = run_clippy(
-            &self.rust_analyzer.project_root(),
-            self.rust_analyzer.allow_network(),
+            self.edits.project_root(),
+            self.edits.allow_network(),
             arguments.file.as_deref().map(Path::new),
             Some(&progress),
         )
@@ -172,7 +172,7 @@ fn metadata_failure(value: Value, allow_network: bool) -> anyhow::Result<Value> 
         .map(|code| format!(" (exit code {code})"))
         .unwrap_or_default();
     let hint = if !allow_network && message.contains("--offline") {
-        "\nCargo runs offline for Aimer MCP tools. Run `cargo fetch` in the project, or set `allow_network = true` under `[mcp.rust_analyzer]` in ~/.aimer/config.toml."
+        "\nCargo runs offline for Aimer MCP tools. Run `cargo fetch` in the project, or set `allow_network = true` under `[mcp]` in ~/.aimer/config.toml."
     } else {
         ""
     };

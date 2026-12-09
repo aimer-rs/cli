@@ -34,7 +34,9 @@ aimer create <PROJECT_NAME>
 
 Turns an existing Cargo project into an Aimer project. It asks the same questions as `aimer create` and generates the
 same `Aimer.toml` and `builds/<platform>/` scaffolds, but works in place: your sources and README are left alone, and
-`Cargo.toml` (an Aimer-capable `[lib]` and the `aimer` dependency) and `.gitignore` are only extended.
+`Cargo.toml` (an Aimer-capable `[lib]`, the `aimer` dependency and the
+[debug profile](QUICK_START.md#debug-build-profile) Aimer needs) and `.gitignore` are only extended. In a workspace
+member the profile is not written; `init` prints the lines to add to the workspace root instead.
 It refuses to run on a project that already has an `Aimer.toml` (use `aimer migrate`) or to replace an existing
 `builds/<platform>/` folder.
 
@@ -623,12 +625,12 @@ aimer completions <SHELL> [--install]
 
 ## `aimer mcp`
 
-> Included in default builds (the `mcp` feature); not available with `--no-default-features`. The proc-macro helper is only bundled with `bundled-proc-macro`. See [Installation](INSTALLATION.md).
+> Included in default builds (the `mcp` feature); not available with `--no-default-features`. See [Installation](INSTALLATION.md).
 
-Runs an MCP (Model Context Protocol) stdio server for Rust project tools and crate documentation. When the selected
-project is an Aimer project with a live session, it also exposes session controls, logs, and resource monitoring. The
-adapter discovers the nearest `Aimer.toml` or `Cargo.toml` from its working directory. Use `--attach` to select a
-specific live Aimer session when the project has more than one.
+Runs an MCP (Model Context Protocol) stdio server for workspace file, Cargo, and crate documentation tools. When the
+selected project is an Aimer project with a live session, it also exposes session controls, app input, logs, and
+resource monitoring. The adapter discovers the nearest `Aimer.toml` or `Cargo.toml` from its working directory. Use
+`--attach` to select a specific live Aimer session when the project has more than one.
 
 ```bash
 # Install MCP globally into AI agents (not bound to any project):
@@ -639,7 +641,7 @@ aimer mcp --install [<AGENT>[,<AGENT>...]]
 # (--json for Claude Code / Cursor, --toml for Codex):
 aimer mcp <--json|--toml>
 
-# Run the MCP stdio adapter. By default it shares one analysis engine with
+# Run the MCP stdio adapter. By default it shares one workspace host with
 # other agents on the same workspace; --standalone keeps it in this process.
 # --full-output disables compact tool output (same as AIMER_MCP_FULL_OUTPUT=1):
 aimer mcp [--project <PATH>] [--attach <SESSION_ID>] [--full-output] [--standalone]
@@ -659,13 +661,11 @@ aimer skill --install [<AGENT>[,<AGENT>...]]
 
 Run `aimer skill --install` without an agent to list every supported agent and its skills directory (the agents and
 global paths of the [Vercel skills agent list](https://github.com/vercel-labs/skills/blob/26dc8e4755a11fea22ed788256c3db50001b013d/docs/agents.md)).
-For example, `aimer skill --install claude,codex` installs them for Claude Code and Codex. The command installs two
-skills for each agent:
+For example, `aimer skill --install claude,codex` installs it for Claude Code and Codex. The command installs the
+bundled app skill for each agent:
 
 - `aimer-app/SKILL.md`: remotely run, drive, and observe a live Aimer app (screenshots, mouse, keyboard and touch
   input, logs, restart, resource usage).
-- `aimer-rust/SKILL.md`: Rust code search, navigation, diagnostics, and preview-based edits. Its MCP tool list is
-  generated from the server's `tools/list` response by `scripts/update_aimer_rust_skill.py`.
 
 ---
 

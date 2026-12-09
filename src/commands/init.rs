@@ -104,6 +104,12 @@ fn write_project(
             println!("  ✔ Cargo.toml: {change}");
         }
     }
+    if let Some(root) = cargo_manifest::workspace_lacking_profile(document, dir) {
+        println!(
+            "  ! add to {}:\n\n[profile.dev.package.aimer_simd]\nopt-level = 3\n",
+            root.display()
+        );
+    }
 
     let gitignore = dir.join(".gitignore");
     let existing = match fs::read_to_string(&gitignore) {

@@ -6,7 +6,6 @@ use anyhow::{Context, Result, anyhow};
 use super::agent_list::{self, AgentRow};
 use super::skill_agents::{self, SkillAgent};
 
-const AIMER_RUST_SKILL: &str = include_str!("../../aimer-rust/SKILL.md");
 const AIMER_APP_SKILL: &str = include_str!("../../aimer-app/SKILL.md");
 
 /// A skill shipped inside the binary, installed as `<skills dir>/<name>/SKILL.md`.
@@ -15,16 +14,10 @@ struct Skill {
     contents: &'static str,
 }
 
-const SKILLS: &[Skill] = &[
-    Skill {
-        name: "aimer-rust",
-        contents: AIMER_RUST_SKILL,
-    },
-    Skill {
-        name: "aimer-app",
-        contents: AIMER_APP_SKILL,
-    },
-];
+const SKILLS: &[Skill] = &[Skill {
+    name: "aimer-app",
+    contents: AIMER_APP_SKILL,
+}];
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SkillInstallReport {
@@ -36,6 +29,7 @@ pub struct SkillInstallReport {
 
 /// List the agents accepted by `aimer skill --install`.
 pub fn list_agents() -> String {
+    let target = skill_target();
     let rows = skill_agents::AGENTS
         .iter()
         .map(|agent| {
@@ -43,7 +37,7 @@ pub fn list_agents() -> String {
                 agent.name,
                 agent.aliases,
                 agent.label,
-                format!("~/{}/{{{}}}/SKILL.md", agent.dir, skill_names()),
+                format!("~/{}/{target}/SKILL.md", agent.dir),
             )
         })
         .collect::<Vec<_>>();
@@ -54,12 +48,18 @@ pub fn list_agents() -> String {
     )
 }
 
-fn skill_names() -> String {
-    SKILLS
-        .iter()
-        .map(|skill| skill.name)
-        .collect::<Vec<_>>()
-        .join(",")
+fn skill_target() -> String {
+    match SKILLS {
+        [skill] => skill.name.to_string(),
+        skills => format!(
+            "{{{}}}",
+            skills
+                .iter()
+                .map(|skill| skill.name)
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+    }
 }
 
 /// Install the maintained Aimer skills into user-level agent skill folders.
@@ -141,20 +141,16 @@ mod tests {
 
         let reports = install_at(&agents, home.path()).unwrap();
 
-        assert_eq!(reports.len(), 8);
+        assert_eq!(reports.len(), 4);
         assert_eq!(
             reports
                 .iter()
                 .map(|r| (r.agent.as_str(), r.skill))
                 .collect::<Vec<_>>(),
             [
-                ("claude", "aimer-rust"),
                 ("claude", "aimer-app"),
-                ("gemini-cli", "aimer-rust"),
                 ("gemini-cli", "aimer-app"),
-                ("windsurf", "aimer-rust"),
                 ("windsurf", "aimer-app"),
-                ("codex", "aimer-rust"),
                 ("codex", "aimer-app"),
             ]
         );
@@ -165,10 +161,6 @@ mod tests {
             ".agents/skills",
         ] {
             let root = home.path().join(relative);
-            assert_eq!(
-                fs::read_to_string(root.join("aimer-rust/SKILL.md")).unwrap(),
-                AIMER_RUST_SKILL
-            );
             assert_eq!(
                 fs::read_to_string(root.join("aimer-app/SKILL.md")).unwrap(),
                 AIMER_APP_SKILL
@@ -210,7 +202,7 @@ mod tests {
         for agent in skill_agents::AGENTS {
             assert!(text.contains(agent.name), "{} missing", agent.name);
         }
-        assert!(text.contains("~/.claude/skills/{aimer-rust,aimer-app}/SKILL.md"));
+        assert!(text.contains("~/.claude/skills/aimer-app/SKILL.md"));
     }
 
     #[test]

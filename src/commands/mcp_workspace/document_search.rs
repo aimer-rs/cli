@@ -100,10 +100,7 @@ pub async fn search_text(
     Ok(result)
 }
 
-/// Read selected 1-based line ranges and search one project file in a single
-/// bounded response. Search patterns are evaluated once per source line.
-
-pub(crate) fn path_glob_matches(pattern: Option<&str>, root: &Path, path: &Path) -> Option<bool> {
+fn path_glob_matches(pattern: Option<&str>, root: &Path, path: &Path) -> Option<bool> {
     let pattern = pattern?;
     let relative = path
         .strip_prefix(root)
@@ -165,13 +162,13 @@ pub(super) fn simple_glob(pattern: &str, value: &str) -> bool {
     matches(&pattern, &value, 0, 0, &mut HashMap::new())
 }
 
-pub(super) fn collect_search_files(
+fn collect_search_files(
     root: &Path,
     current: &Path,
     output: &mut Vec<PathBuf>,
 ) -> anyhow::Result<()> {
     for entry in std::fs::read_dir(current)
-        .with_context(|| format!("reading directory '{}' ", current.display()))?
+        .with_context(|| format!("reading directory '{}'", current.display()))?
     {
         let entry = entry?;
         let path = entry.path();

@@ -5,7 +5,7 @@ use aimer::style::*;
 use aimer::*;
 
 #[derive(StatefulWidget)]
-pub struct Counter(i32);
+pub struct Counter(pub i32);
 
 struct CounterState {
     count: i32,

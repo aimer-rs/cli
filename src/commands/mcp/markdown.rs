@@ -167,8 +167,7 @@ fn render_array(items: &[Value], depth: usize, lines: &mut Vec<String>) {
     }
 }
 
-/// Render search and navigation results (text hits, symbols, implementations,
-/// locations) as `- file:line:column ...` bullets instead of a table.
+/// Render text search results as `- file:line:column ...` bullets instead of a table.
 fn location_lines(items: &[Value], depth: usize) -> Option<Vec<String>> {
     let indent = pad(depth);
     items
@@ -277,33 +276,6 @@ mod tests {
             markdown,
             "- query: join\n- a/src/tests.rs:31:27 project.join(\"src/main.rs\")\n- b.rs:2:1 a | b\n- truncated: true"
         );
-    }
-
-    #[test]
-    fn symbol_and_location_results_render_as_location_bullets() {
-        let range = |line: u64| json!({ "start": { "line": line, "column": 3 } });
-        let symbols = to_markdown(&json!({
-            "results": [
-                { "name": "A", "kind": "struct", "location": { "file": "a.rs", "range": range(1) } },
-                { "name": "b", "kind": "function", "location": { "file": "b.rs", "range": range(2) } }
-            ],
-            "complete": true
-        }));
-        assert_eq!(
-            symbols,
-            "- complete: true\n- a.rs:1:3 struct A\n- b.rs:2:3 function b"
-        );
-
-        let references = to_markdown(&json!({
-            "results": [
-                { "file": "a.rs", "range": range(4) },
-                { "file": "b.rs", "range": range(5) }
-            ]
-        }));
-        assert_eq!(references, "- a.rs:4:3\n- b.rs:5:3");
-
-        let definition = to_markdown(&json!({ "file": "a.rs", "range": range(9) }));
-        assert_eq!(definition, "- a.rs:9:3");
     }
 
     #[test]

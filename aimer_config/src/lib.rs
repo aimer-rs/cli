@@ -34,26 +34,29 @@ struct McpConfig {
     #[serde(default = "default_true")]
     auto_start: bool,
     #[serde(default)]
+    allow_network: Option<bool>,
+    #[serde(default)]
     rust_analyzer: Option<RustAnalyzerUserConfig>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
 struct RustAnalyzerUserConfig {
-    /// Kept so existing config files continue to parse. The RA executable is no longer used.
+    /// Kept so existing config files continue to parse.
     #[serde(default)]
     binary_path: Option<PathBuf>,
+    /// Kept so existing config files continue to parse.
     #[serde(default)]
     proc_macro_server_path: Option<PathBuf>,
     #[serde(default)]
     allow_network: bool,
 }
 
-/// User settings for the optional rust-analyzer MCP integration.
+/// Legacy user settings for `[mcp.rust_analyzer]`, kept for configuration compatibility.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RustAnalyzerConfig {
-    /// Deprecated compatibility setting; the embedded engine does not launch this binary.
+    /// Deprecated compatibility setting.
     pub binary_path: Option<PathBuf>,
-    /// Optional path to the matching rust-analyzer proc-macro helper executable.
+    /// Deprecated compatibility setting.
     pub proc_macro_server_path: Option<PathBuf>,
     /// Whether Cargo commands started by Rust MCP tools may use the network.
     pub allow_network: bool,
@@ -82,15 +85,30 @@ pub fn rust_analyzer_config() -> RustAnalyzerConfig {
 
 fn rust_analyzer_config_from(contents: &str) -> Result<RustAnalyzerConfig, String> {
     let config: UserConfig = toml::from_str(contents).map_err(|error| error.to_string())?;
-    Ok(config
-        .mcp
-        .and_then(|mcp| mcp.rust_analyzer)
+    let Some(mcp) = config.mcp else {
+        return Ok(RustAnalyzerConfig::default());
+    };
+    let explicit_network = mcp.allow_network;
+    let mut resolved = mcp
+        .rust_analyzer
         .map(|settings| RustAnalyzerConfig {
             binary_path: settings.binary_path,
             proc_macro_server_path: settings.proc_macro_server_path,
             allow_network: settings.allow_network,
         })
-        .unwrap_or_default())
+        .unwrap_or_default();
+    if let Some(allow_network) = explicit_network {
+        resolved.allow_network = allow_network;
+    }
+    Ok(resolved)
+}
+
+/// Whether Cargo subprocesses started by `aimer mcp` may use the network.
+///
+/// Reads `allow_network` from `[mcp]` in `~/.aimer/config.toml`, falling back
+/// to legacy `[mcp.rust_analyzer]` settings when present.
+pub fn mcp_allow_network() -> bool {
+    rust_analyzer_config().allow_network
 }
 
 #[cfg(test)]
@@ -104,6 +122,18 @@ mod rust_analyzer_config_tests {
             rust_analyzer_config_from("[mcp]\nauto_start = false\n").unwrap(),
             RustAnalyzerConfig::default()
         );
+    }
+
+    #[test]
+    fn mcp_allow_network_reads_top_level_mcp_setting_and_legacy_fallback() {
+        let top_level = rust_analyzer_config_from("[mcp]\nallow_network = true\n").unwrap();
+        assert!(top_level.allow_network);
+
+        let override_false = rust_analyzer_config_from(
+            "[mcp]\nallow_network = false\n\n[mcp.rust_analyzer]\nallow_network = true\n",
+        )
+        .unwrap();
+        assert!(!override_false.allow_network);
     }
 
     #[test]

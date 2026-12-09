@@ -40,6 +40,22 @@ my_aimer_app/
     └── web/
 ```
 
+### Debug build profile
+
+The generated `Cargo.toml` builds one of Aimer's packages optimized, in debug builds too:
+
+```toml
+[profile.dev.package.aimer_simd]
+opt-level = 3
+```
+
+Keep these lines. `aimer_simd` holds the vector loops the framework runs on hot paths such as hit testing, and built
+unoptimized they are many times slower: looking up the pointer among 500 event targets took about 7 µs instead of
+0.15 µs in a debug build on an Apple M4.
+
+Cargo reads profiles from the workspace root only, so for an app that is a workspace member they belong in the root
+`Cargo.toml`. `aimer create` and `aimer init` write them for you; add them by hand to a project made before they did.
+
 ## 3. Run the Application
 
 Enter your project directory:
