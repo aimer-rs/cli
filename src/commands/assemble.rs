@@ -1,4 +1,5 @@
 pub(crate) mod link_flags;
+mod windows_icon;
 
 use std::env::current_dir;
 use std::path::{Path, PathBuf};
@@ -852,6 +853,9 @@ pub(crate) fn package_desktop_in(
     // Before the scaffold files are copied, so the bundle gets the declared icon.
     crate::commands::icons::sync_desktop(root, target, reporter)?;
     copy_desktop_extras(root, target, pkg_name, &bundle_dir, reporter)?;
+    if target == Targets::Windows {
+        windows_icon::embed_bundled_icon(&dest, &bundle_dir, reporter);
+    }
 
     // The runtime looks assets up next to the executable, so the bundle root is
     // exactly where they have to land.
