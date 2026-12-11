@@ -5,7 +5,9 @@ use aimer::style::*;
 use aimer::*;
 
 #[derive(StatefulWidget)]
-pub struct Counter(pub i32);
+pub struct Counter {
+    pub count: i32,
+}
 
 struct CounterState {
     count: i32,
@@ -14,7 +16,9 @@ struct CounterState {
 // implement the State trait for CounterState
 impl State<Counter> for CounterState {
     fn create(widget: Counter) -> Self {
-        CounterState { count: widget.0 }
+        CounterState {
+            count: widget.count,
+        }
     }
 
     // build the widget with state
@@ -62,7 +66,7 @@ fn my_button(label: &str, on_click: impl Into<VoidCallback>) -> AnyWidget {
         .on_press(on_click)
         .decoration([BorderRadius::all(8.px()).notype(), Color::BLACK.notype()])
         .box_child(
-            Container::new().width(200).height(50).child(
+            SizedBox::new().width(200).height(50).child(
                 Text::new(label.to_string())
                     .text_align(TextAlign::MidCenter)
                     .text_style(TextStyle::new().color(Color::WHITE)),
