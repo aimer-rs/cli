@@ -13,6 +13,7 @@ pub mod commands;
 pub mod console;
 mod consts;
 pub mod errors;
+mod inspector;
 pub mod resource_monitor;
 pub mod session;
 pub mod targets;
@@ -194,6 +195,12 @@ enum Commands {
 
     /// Take a picture of the window of the app a run session launched.
     Screenshot(commands::screenshot::ScreenshotArgs),
+
+    /// Print the widget tree of the app a run session launched.
+    Tree(commands::tree::TreeArgs),
+
+    /// Inspect the widget tree of a running app, in a window or in this terminal
+    Inspect(commands::inspect::InspectArgs),
 
     /// List live Aimer run sessions.
     Sessions {
@@ -477,6 +484,8 @@ fn main() -> anyhow::Result<()> {
         }
         Some(Commands::Input(args)) => commands::input::execute(args)?,
         Some(Commands::Screenshot(args)) => commands::screenshot::execute(args)?,
+        Some(Commands::Tree(args)) => commands::tree::execute(args)?,
+        Some(Commands::Inspect(args)) => commands::inspect::execute(args)?,
         Some(Commands::Sessions { project, json }) => {
             commands::sessions::list_sessions(project.clone(), *json)?;
         }

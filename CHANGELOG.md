@@ -18,6 +18,7 @@ listed first.
 |-------------------------------------------|-------------|
 | [26.0.0-beta-1](changelogs/26.0.0-beta-1.md) | Published |
 | [26.0.0-beta-2](changelogs/26.0.0-beta-2.md) | Development | 
+| [26.0.0-beta-3](changelogs/26.0.0-beta-3.md) | Development |
 
 ## Adding a new release
 

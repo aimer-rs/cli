@@ -59,6 +59,7 @@ fn is_installed(root: &Path, component: &Component) -> bool {
         }
         Source::AppImageTool => binary_path(root, "appimagetool").is_file(),
         Source::InnoSetup => packagers::iscc_path(root).is_file(),
+        Source::Inspector => inspector_binary(root).is_some(),
         Source::Ndk => !ndk::installed(root).is_empty(),
     }
 }
@@ -134,6 +135,46 @@ fn install_command(root: &Path, package: &str) -> Command {
         .arg(root)
         .arg(package);
     cmd
+}
+
+const INSPECTOR_PACKAGE: &str = "aimer_inspector";
+const INSPECTOR_BINARY: &str = "aimer-inspector";
+/// Where the inspector's source is, for an `aimer` not built from a checkout.
+const REPOSITORY: &str = "https://github.com/aimer-rs/aimer-cli";
+
+/// The inspector window's executable in the install `root`, if it is there.
+pub(crate) fn inspector_binary(root: &Path) -> Option<PathBuf> {
+    Some(binary_path(root, INSPECTOR_BINARY)).filter(|path| path.is_file())
+}
+
+/// The command that builds the inspector window into the install `root`: from
+/// `checkout`, the source this `aimer` was built from, when it is still there,
+/// and else from the repository at the revision `rev`.
+fn inspector_install_command(root: &Path, checkout: &Path, rev: &str) -> Command {
+    let mut cmd = cargo();
+    cmd.arg("install").arg("--force").arg("--root").arg(root);
+    let local = checkout.join(INSPECTOR_PACKAGE);
+    if local.join("Cargo.toml").is_file() {
+        // There, so that its pinned toolchain is the one that builds it.
+        cmd.arg("--path").arg(&local).current_dir(&local);
+    } else {
+        cmd.arg("--locked").arg("--git").arg(REPOSITORY);
+        if !rev.is_empty() {
+            cmd.arg("--rev").arg(rev);
+        }
+        cmd.arg(INSPECTOR_PACKAGE);
+    }
+    cmd
+}
+
+/// Builds the inspector window into the install `root`.
+pub(crate) fn install_inspector(root: &Path) -> anyhow::Result<()> {
+    let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
+    if run(inspector_install_command(root, checkout, env!("AIMER_CLI_REV"))) {
+        Ok(())
+    } else {
+        bail!("building the inspector window failed")
+    }
 }
 
 /// The command that removes the cargo `package` from the install `root`.
@@ -233,6 +274,7 @@ fn install_one(root: &Path, selection: &Selection, accept_licenses: bool) -> any
         }
         Source::AppImageTool => packagers::install_appimagetool(root),
         Source::InnoSetup => packagers::install_inno_setup(root),
+        Source::Inspector => install_inspector(root),
         Source::Ndk => ndk::install(root, selection.version.as_deref(), accept_licenses),
     }
 }
@@ -292,6 +334,9 @@ fn remove_one(root: &Path, selection: &Selection) -> anyhow::Result<bool> {
         }),
         Source::AppImageTool => remove_binary(root, "appimagetool", || false),
         Source::InnoSetup => packagers::remove_inno_setup(root),
+        Source::Inspector => remove_binary(root, INSPECTOR_BINARY, || {
+            run(uninstall_command(root, INSPECTOR_PACKAGE))
+        }),
         Source::Ndk => Ok(!ndk::remove(root, selection.version.as_deref())?.is_empty()),
     }
 }

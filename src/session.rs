@@ -803,6 +803,8 @@ impl SessionHandle {
             }
             "input" => self.send_input(payload),
             "screenshot" => self.screenshot(payload),
+            "tree" => self.widget_tree(payload),
+            "inspect_endpoint" => self.inspect_endpoint(),
             other => Err(format!("unknown control operation '{other}'")),
         }
     }

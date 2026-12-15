@@ -1,5 +1,4 @@
 use std::io::{BufRead, BufReader};
-use std::net::IpAddr;
 use std::ops::Deref;
 use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,8 +27,6 @@ pub struct RunContext {
     pub pkg_name: String,
     pub tx: Sender<RunnerEvent>,
     pub current_child: Arc<Mutex<Option<Child>>>,
-    pub inspector_address: IpAddr,
-    pub inspector_port: u16,
     /// Compile and package with the release profile instead of debug, as asked
     /// for by `aimer run --release`. Every stage derives its profile from this
     /// flag: the cargo profile, the Xcode configuration, the Gradle task and
@@ -414,8 +411,6 @@ mod tests {
             pkg_name: "my_app".to_string(),
             tx,
             current_child: Arc::new(Mutex::new(None)),
-            inspector_address: "127.0.0.1".parse().unwrap(),
-            inspector_port: 0,
             release: false,
             session: None,
             cancelled: Arc::new(AtomicBool::new(false)),

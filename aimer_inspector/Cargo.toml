@@ -1,0 +1,27 @@
+[package]
+name = "aimer_inspector"
+description = "The widget tree inspector window for applications built with Aimer."
+version = "26.0.0-beta-2"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# A member of the CLI's workspace, but not a dependency of the CLI: a plain
+# `cargo build` leaves it, and the GUI framework it needs, alone. `aimer inspect
+# --install` builds it.
+
+[[bin]]
+name = "aimer-inspector"
+path = "src/main.rs"
+
+[dependencies]
+aimer.workspace = true
+aimer_prendre.workspace = true
+
+[dev-dependencies]
+# A stand-in app for the inspector to talk to, and the commands to drive it.
+aimer_prendre = { workspace = true, features = ["host"] }
+aimer_capture.workspace = true
+# To read the colours a frame draws.
+aimer_cupid.workspace = true
+aimer_platform.workspace = true

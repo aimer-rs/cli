@@ -2,6 +2,7 @@ use aimer::decoration::Decoration;
 use aimer::input::button::Button;
 use aimer::input::callback::VoidCallback;
 use aimer::style::*;
+use aimer::text::Text;
 use aimer::*;
 
 #[derive(StatefulWidget)]

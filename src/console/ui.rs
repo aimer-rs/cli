@@ -4,9 +4,9 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 
-use crate::console::inspector::{InspectorState, render_tree_lines_with_ids};
 use crate::console::state::VisualRow;
 use crate::console::{AppState, ConsoleType, PaneView, Selection, Status};
+use crate::inspector::InspectorPane;
 
 fn calc_scroll(
     logs: &[Line],
@@ -49,11 +49,10 @@ fn calc_scroll(
 /// Render the full console UI as a function of the current [`AppState`] and the
 /// latest inspector snapshot. Pane scroll positions are clamped here as a side
 /// effect of layout, which is why `state` is taken mutably.
-pub fn render(
+pub(crate) fn render(
     f: &mut Frame,
     state: &mut AppState,
-    inspector_state: &InspectorState,
-    inspector_address: &str,
+    inspector: &mut InspectorPane,
     frames: &[&str],
     running_frame: &[&str],
     frame_index: usize,
@@ -62,15 +61,6 @@ pub fn render(
         .direction(Direction::Vertical)
         .constraints([Constraint::Min(1), Constraint::Length(1)].as_ref())
         .split(f.area());
-
-    let inspector_status = if !inspector_state.connected {
-        " [disconnected]"
-    } else if inspector_state.enabled {
-        " [ON]"
-    } else {
-        " [OFF]"
-    };
-    let inspector_title = format!("Inspector{}", inspector_status);
 
     let build_block = Block::default()
         .borders(Borders::ALL)
@@ -89,17 +79,6 @@ pub fn render(
         } else {
             Color::White
         }));
-
-    let inspector_block = Block::default()
-        .borders(Borders::ALL)
-        .title(inspector_title)
-        .border_style(
-            Style::default().fg(if state.pane == ConsoleType::Inspector {
-                Color::Cyan
-            } else {
-                Color::White
-            }),
-        );
 
     let resource_title = if state.resource_monitor.recording {
         "Resource Monitor [recording]"
@@ -201,65 +180,8 @@ pub fn render(
             f.render_widget(p, area);
         }
     } else if state.pane == ConsoleType::Inspector {
-        // Inspector pane
-        let mut tree_lines: Vec<String> = Vec::new();
-        if !inspector_state.connected {
-            tree_lines.push("Waiting for app to start...".to_string());
-            tree_lines.push(format!("Connecting to ws://{}", inspector_address));
-        } else if !inspector_state.enabled {
-            tree_lines.push("Inspector is OFF.".to_string());
-            tree_lines.push("Press F12 to enable.".to_string());
-        } else {
-            let mut tree_ids: Vec<u64> = Vec::new();
-            match &inspector_state.tree {
-                Some(root) => render_tree_lines_with_ids(
-                    root,
-                    &mut tree_lines,
-                    &mut tree_ids,
-                    state.inspector_full_tree,
-                ),
-                None => tree_lines.push("No widget tree received yet.".to_string()),
-            }
-            // Auto-move cursor to hovered widget
-            let Some(hid) = inspector_state.hovered_widget_id else {
-                return;
-            };
-            if let Some(idx) = tree_ids.iter().position(|&id| id == hid) {
-                state.inspector_cursor = idx;
-            }
-        }
-        // Clamp cursor to valid range
-        if !tree_lines.is_empty() {
-            state.inspector_cursor = state.inspector_cursor.min(tree_lines.len() - 1);
-        } else {
-            state.inspector_cursor = 0;
-        }
-        // Auto-scroll to keep cursor visible
-        if (state.inspector_cursor as u16) < state.inspector_pane.scroll {
-            state.inspector_pane.scroll = state.inspector_cursor as u16;
-        } else if state.inspector_cursor as u16 >= state.inspector_pane.scroll + height as u16 {
-            state.inspector_pane.scroll =
-                (state.inspector_cursor as u16).saturating_sub(height as u16 - 1);
-        }
-        let highlight_style = Style::default().bg(Color::DarkGray).fg(Color::White);
-        let inspector_text: Vec<Line> = tree_lines
-            .iter()
-            .enumerate()
-            .map(|(i, l)| {
-                if i == state.inspector_cursor {
-                    Line::from(Span::styled(l.as_str(), highlight_style))
-                } else {
-                    Line::from(l.as_str())
-                }
-            })
-            .collect();
-        let max_scroll = (inspector_text.len() as u16).saturating_sub(height as u16);
-        state.inspector_pane.scroll = state.inspector_pane.scroll.min(max_scroll);
-        let p = Paragraph::new(inspector_text)
-            .block(inspector_block)
-            .wrap(Wrap { trim: false })
-            .scroll((state.inspector_pane.scroll, 0));
-        f.render_widget(p, area);
+        let border = Style::default().fg(Color::Cyan);
+        inspector.render(f, area, border);
     } else {
         let mut lines = vec![
             Line::from(format!(

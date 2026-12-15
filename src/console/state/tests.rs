@@ -157,8 +157,6 @@ fn app_state_defaults() {
     assert_eq!(state.status, Status::Compiling(0));
     assert!(state.build_logs.is_empty());
     assert!(state.app_logs.is_empty());
-    assert!(!state.inspector_full_tree);
-    assert_eq!(state.inspector_cursor, 0);
 }
 
 #[test]

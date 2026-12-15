@@ -71,6 +71,7 @@ mod tests {
             "pinch",
             "send_input",
             "screenshot",
+            "tree",
         ] {
             assert!(!names.iter().any(|n| n == tool), "{tool} needs an app");
         }

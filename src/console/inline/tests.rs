@@ -1,4 +1,5 @@
 use super::*;
+use crate::targets::Targets;
 
 fn device() -> Device {
     Device {

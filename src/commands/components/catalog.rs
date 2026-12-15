@@ -8,6 +8,8 @@ pub(crate) enum Source {
         /// The executable the package puts in the managed `bin` directory.
         binary: &'static str,
     },
+    /// The inspector window of `aimer inspect`, built from Aimer's own source.
+    Inspector,
     /// The Android NDK, downloaded from Google into `~/.aimer/ndk`.
     Ndk,
     /// A .NET global tool, installed with `dotnet tool install --tool-path`.
@@ -49,6 +51,12 @@ pub(crate) const COMPONENTS: &[Component] = &[
         name: "ndk",
         source: Source::Ndk,
         purpose: "Android NDK for building Android targets",
+        only_on: None,
+    },
+    Component {
+        name: "inspector",
+        source: Source::Inspector,
+        purpose: "Widget inspector window for `aimer inspect`",
         only_on: None,
     },
     Component {

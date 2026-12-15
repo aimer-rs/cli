@@ -31,6 +31,7 @@ Use this workflow to work with a running Aimer app from the outside: start or re
 
 ## Look before you act
 
+- Use `tree` to read what is on screen as text: names, text, ids and rectangles. It is cheaper than a picture and gives exact click points; `find` narrows it.
 - Use `screenshot` to see the app's window exactly as the app drew it, with nothing else on screen. Take one before the first action so you know the actual state.
 - By default one picture pixel is one logical pixel, so coordinates in the picture can be passed straight to the input tools. If you shrink the picture with `max_width`, divide by the scale the reply reports before using coordinates. `jpeg_quality` makes images smaller.
 - Take a screenshot after each meaningful action to check its result. The input tools only report how many events were sent, not what happened.

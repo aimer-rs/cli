@@ -39,8 +39,6 @@ tokio = { workspace = true, features = [
 reqwest.workspace = true
 flate2.workspace = true
 zstd.workspace = true
-futures-util.workspace = true
-tokio-tungstenite.workspace = true
 dirs.workspace = true
 uuid.workspace = true
 sysinfo.workspace = true
@@ -81,20 +79,21 @@ chrono.workspace = true
 
 
 [workspace]
-members = [".", "aimer_config"]
+members = [".", "aimer_config", "aimer_inspector"]
 
 
 [workspace.dependencies]
 
 aimer_config = { path = "aimer_config" }
 
-# The client side of `aimer_prendre`: it sends synthetic input to a running app.
-# It has no dependencies of its own with only the `client` feature.
-# aimer_prendre = { path = "../aimer/host/prendre", default-features = false, features = ["client"] }
-
-# Pin a commit instead once the crate is pushed; the path needs the aimer
-# repository checked out next to this one.
-aimer_prendre = { git = "https://github.com/aimer-rs/aimer.git", package = "aimer_prendre" ,rev = "2e531f9d38afde7d4f636181acfe8b025812292b", default-features = false, features = ["client"] }
+# The framework, all from one revision. `aimer_prendre` is the client side that
+# sends synthetic input to a running app: with only the `client` feature it has
+# no dependencies of its own. The rest is for the inspector window.
+aimer_prendre = { git = "https://github.com/aimer-rs/aimer.git", package = "aimer_prendre", rev = "02f1b37a129e6562c6eb4aadd81b96abeb388e15", default-features = false, features = ["client"] }
+aimer = { git = "https://github.com/aimer-rs/aimer.git", package = "aimer", rev = "02f1b37a129e6562c6eb4aadd81b96abeb388e15", features = ["clipboard", "custom-paint", "icons"] }
+aimer_capture = { git = "https://github.com/aimer-rs/aimer.git", package = "aimer_capture", rev = "02f1b37a129e6562c6eb4aadd81b96abeb388e15" }
+aimer_cupid = { git = "https://github.com/aimer-rs/aimer.git", package = "aimer_cupid", rev = "02f1b37a129e6562c6eb4aadd81b96abeb388e15" }
+aimer_platform = { git = "https://github.com/aimer-rs/aimer.git", package = "aimer_platform", rev = "02f1b37a129e6562c6eb4aadd81b96abeb388e15" }
 
 # Crates.io dependencies
 
@@ -107,10 +106,6 @@ reqwest = { version = "0.13.5", default-features = false, features = [
 ] }
 flate2 = "1.1"
 zstd = "0.13"
-futures-util = "0.3.31"
-tokio-tungstenite = { version = "0.29.0", features = [
-  "rustls-tls-native-roots",
-] }
 serde = { version = "1.0.228", features = ["default", "derive"] }
 serde_json = "1.0.150"
 uuid = { version = "1.23.5", features = ["js", "v4", "serde"] }
@@ -144,3 +139,13 @@ ring = "0.17.14"
 subtle = "2.6.1"
 syn = { version = "2.0.118", features = ["full"] }
 regex = "1.13.1"
+
+# Builds against the `aimer` checked out next to this repository, for work on
+# both at once. Remove it once `rev` above has what the CLI needs: CI and any
+# machine without that checkout cannot build with it.
+[patch."https://github.com/aimer-rs/aimer.git"]
+aimer = { path = "../aimer" }
+aimer_prendre = { path = "../aimer/host/prendre" }
+aimer_capture = { path = "../aimer/content/capture" }
+aimer_cupid = { path = "../aimer/graphic/cupid" }
+aimer_platform = { path = "../aimer/host/platform" }

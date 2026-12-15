@@ -9,6 +9,7 @@
 - [`aimer assemble`](#aimer-assemble)
 - [`aimer package`](#aimer-package)
 - [`aimer doctor`](#aimer-doctor)
+- [`aimer inspect`](#aimer-inspect)
 - [`aimer components`](#aimer-components)
 - [`aimer update`](#aimer-update)
 - [`aimer clean`](#aimer-clean)
@@ -448,6 +449,46 @@ aimer doctor
 
 ---
 
+## `aimer inspect`
+
+The widget tree of the app a run session launched: what is in it, where each element is, and what it says.
+
+```bash
+aimer inspect            # in the inspector window if it can, else in this terminal
+aimer inspect --tui      # in this terminal
+aimer inspect --install  # build (or rebuild) the inspector window, then open it
+```
+
+The window is not installed with `aimer`. The first `aimer inspect` on a machine with a display asks whether to build
+it, which compiles the GUI framework and takes a while; a "no" is remembered. Over SSH, without `DISPLAY` or
+`WAYLAND_DISPLAY` on Linux, or when the answer is no, the tree is shown in the terminal. `aimer components add
+inspector` and `remove inspector` manage it too.
+
+In the terminal: `↑`/`↓` move, `←`/`→` fold, `/` searches, `p` switches inspecting in the app off and on, `t` lists
+off-screen elements too, `u` reads the tree again, `q` quits.
+
+The window draws the tree with icons and lines joining siblings, lists the selected element's rectangle, identity and
+text in a panel, and has a breadcrumb to it along the bottom. Its toolbar buttons collapse or expand the whole
+tree, give each element its own line, switch inspecting, list off-screen elements, read the tree again and hide the
+panel; rest the pointer on one to read what it does.
+
+Both views follow the app:
+
+- **Inspect:** while an inspector is connected, a click or tap in the app selects the element under it in the
+  inspector and does **not** reach the app; hovering shows what would be selected. Scrolling and the keyboard still
+  reach the app. `p`, the window's inspect button, `Esc` in the app, or a click on the app's inspector badge give the
+  app its clicks back; `p`, the button or the badge take them again.
+- **Highlight:** the element you move to (or point at, in the window) is boxed in the app, with its name and size. A
+  line clicked in the window keeps its box after the pointer leaves. `Esc` in the terminal, or clicking the line again
+  in the window, takes the box away.
+- **Reload:** the tree is read again when the app's widgets are rebuilt or laid out again, and when it is restarted.
+
+While an inspector is connected, the app shows a dark pink badge, dimmed while its clicks are its own. The app must be a debug build, and its `aimer` must
+speak the same inspector protocol version; `aimer inspect` says which side to update otherwise. Options `--session` and
+`--project` choose among several runs, as for `aimer tree`.
+
+---
+
 ## `aimer components`
 
 Manages the tools Aimer installs for itself. They live in Aimer's own directory, `~/.aimer`, separate from
@@ -473,6 +514,7 @@ suggests the installed ones.
 | Component      | Installs                                  | Used for                                   |
 |----------------|-------------------------------------------|--------------------------------------------|
 | `ndk`          | Android NDK (stable r23+), to `~/.aimer/ndk/<version>` | Building Android targets      |
+| `inspector`    | `aimer-inspector`, to `~/.aimer/bin`      | The window of `aimer inspect`              |
 | `trunk`        | `trunk`                                   | Web (wasm) dev server and bundler          |
 | `wasm-bindgen` | `wasm-bindgen-cli`                        | Web (wasm) JavaScript bindings             |
 | `wasm-pack`    | `wasm-pack`                               | Web (wasm) package builder                 |

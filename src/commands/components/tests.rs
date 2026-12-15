@@ -295,3 +295,19 @@ fn managed_bin_alone_when_there_is_no_path() {
         OsString::from("/home/me/.aimer/bin")
     );
 }
+
+#[test]
+fn the_inspector_is_built_from_the_checkout_when_there_is_one() {
+    let checkout = tempfile::tempdir().unwrap();
+    let root = Path::new("/aimer");
+    let from_repository = args(&inspector_install_command(root, checkout.path(), "abc123"));
+    assert!(from_repository.windows(2).any(|pair| pair == ["--rev", "abc123"]), "{from_repository:?}");
+    assert_eq!(from_repository.last().map(String::as_str), Some("aimer_inspector"));
+
+    let local = checkout.path().join("aimer_inspector");
+    std::fs::create_dir_all(&local).unwrap();
+    std::fs::write(local.join("Cargo.toml"), "").unwrap();
+    let from_checkout = args(&inspector_install_command(root, checkout.path(), "abc123"));
+    assert!(from_checkout.contains(&"--path".to_owned()), "{from_checkout:?}");
+    assert!(!from_checkout.contains(&"--git".to_owned()), "{from_checkout:?}");
+}

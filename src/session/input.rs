@@ -1,14 +1,18 @@
 //! The route by which a run session sends input to the app it launched.
 //!
 //! The launcher asks the app to accept input through its environment, learns the
-//! address the app listens on from the app's own log, and keeps both here. The
-//! token never leaves this process: an agent or `aimer input` talks to the
-//! session, and the session talks to the app.
+//! address the app listens on from the app's own log, and keeps both here. An
+//! agent or `aimer input` talks to the session, and the session talks to the
+//! app. The one exception is `aimer inspect`: its inspector holds a connection
+//! of its own, so it is told the address and token, on this machine, by a caller
+//! that has the session's token. The app prints both in its log as well.
 
 use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
 use aimer_prendre::{Client, Command, Endpoint, Role, env};
+
+use crate::commands::tree::TreeRequest;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -426,29 +430,46 @@ impl SessionHandle {
         Ok(reply)
     }
 
+    /// Reads the app's widget tree and returns the part `payload` (a
+    /// [`TreeRequest`]) asks for, as an outline.
+    ///
+    /// It is narrowed here so that only what was asked for crosses the control
+    /// channel.
+    pub(super) fn widget_tree(&self, payload: Value) -> Result<Value, String> {
+        let request: TreeRequest = if payload.is_null() {
+            TreeRequest::default()
+        } else {
+            serde_json::from_value(payload).map_err(|e| e.to_string())?
+        };
+        self.linger();
+        let (endpoint, mut client) = self.checkout()?;
+        let tree = client
+            .tree()
+            .map_err(|e| format!("could not read the widget tree: {e}"))?;
+        self.checkin(&endpoint, client);
+        let view = request.view(&tree)?;
+        Ok(json!({ "outline": view.outline, "shown": view.shown, "elements": tree.nodes.len() }))
+    }
+
+    /// Where the app listens, for an inspector to attach to.
+    pub(crate) fn app_endpoint(&self) -> Result<Endpoint, String> {
+        let input = self.shared.input.lock().expect("input mutex poisoned");
+        reachable(&input)
+    }
+
+    /// [`Self::app_endpoint`] as a reply: `{"endpoint": "ADDRESS TOKEN"}`.
+    pub(super) fn inspect_endpoint(&self) -> Result<Value, String> {
+        Ok(json!({ "endpoint": self.app_endpoint()?.to_string() }))
+    }
+
     /// The connection to the app, taken out for one request: it is out while it is
     /// used, so a slow app does not hold up the thread that reads its output. If
     /// it has died, a new one is made. Hand it back with [`Self::checkin`].
     fn checkout(&self) -> Result<(Endpoint, Client), String> {
         let (endpoint, kept) = {
             let mut input = self.shared.input.lock().expect("input mutex poisoned");
-            match (&input.route, &input.endpoint) {
-                (None, _) => {
-                    return Err(
-                        "this run does not accept input: its target cannot be driven, or \
-                                AIMER_PRENDRE=0 is set"
-                            .to_owned(),
-                    );
-                }
-                (Some(_), None) => {
-                    return Err(
-                        "the app has not announced its input server: it is still starting, \
-                                it is a release build, or it does not start `aimer_prendre`"
-                            .to_owned(),
-                    );
-                }
-                (Some(_), Some(endpoint)) => (endpoint.clone(), input.client.take()),
-            }
+            let endpoint = reachable(&input)?;
+            (endpoint, input.client.take())
         };
         let client = match kept {
             Some(client) => client,
@@ -481,6 +502,23 @@ impl SessionHandle {
         if input.endpoint.as_ref() == Some(endpoint) {
             input.reached = reached;
         }
+    }
+}
+
+/// Where the launched app listens, or why it cannot be reached.
+fn reachable(input: &InputState) -> Result<Endpoint, String> {
+    match (&input.route, &input.endpoint) {
+        (None, _) => Err(
+            "this run does not accept input: its target cannot be driven, or AIMER_PRENDRE=0 \
+             is set"
+                .to_owned(),
+        ),
+        (Some(_), None) => Err(
+            "the app has not announced its input server: it is still starting, it is a release \
+             build, or it does not start `aimer_prendre`"
+                .to_owned(),
+        ),
+        (Some(_), Some(endpoint)) => Ok(endpoint.clone()),
     }
 }
 

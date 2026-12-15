@@ -7,26 +7,21 @@
 
 use std::collections::HashMap;
 use std::io::{self, IsTerminal, Write, stdout};
-use std::net::{IpAddr, Ipv4Addr};
 use std::time::{Duration, Instant};
 
-use anyhow::Context;
 use arboard::Clipboard;
 use colored::Colorize;
 use crossterm::event::Event;
 use crossterm::terminal;
-use tokio::runtime::Runtime;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::commands::run::Device;
 use crate::console::hotkeys::{ConsoleAction, ConsolePane, map_key_event};
 use crate::console::input;
-use crate::console::inspector::InspectorServer;
 use crate::console::smooth::{self, percent_of};
 use crate::console::stage::{StageBook, StageId, StageKind, StageProgress, StageStatus};
 use crate::console::state::{AppState, BUILD_LOCK_WAIT_PREFIX, RunnerEvent, Status, strip_ansi};
 use crate::session::{LogStream, SessionCommand, SessionHandle};
-use crate::targets::Targets;
 use crate::tui::RawModeGuard;
 
 const SPINNERS: [&str; 10] = ["⠋", "⠙", "⠚", "⠞", "⠖", "⠦", "⠴", "⠲", "⠳", "⠓"];
@@ -561,7 +556,7 @@ fn render_managed_lines(
     }
     lines.push(String::new());
     lines.push(render_navbar(width));
-    lines.push("  1 app · 2 build · 3 inspector · F12 inspector".to_string());
+    lines.push("  1 app · 2 build · `aimer inspect` shows the widget tree".to_string());
 
     lines
         .into_iter()
@@ -716,22 +711,10 @@ pub fn start(
 
     let _guard = RawModeGuard::new()?;
     let (mut tx, mut rx) = crossbeam::channel::unbounded();
-    let inspector_runtime =
-        Runtime::new().context("failed to start inspector server tokio runtime")?;
-    let inspector_server_address = match device.target {
-        Targets::Ios | Targets::Android => IpAddr::V4(Ipv4Addr::new(0, 0, 0, 0)),
-        _ => IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)),
-    };
-    let inspector_handle =
-        InspectorServer::start(inspector_server_address, 9229, inspector_runtime.handle())
-            .context("failed to start inspector server")?;
-
     let mut current_child = super::spawn_runner(
         device.clone(),
         pkg_name.clone(),
         tx.clone(),
-        inspector_handle.address,
-        inspector_handle.port,
         release,
         control_session.clone(),
     );
@@ -772,8 +755,6 @@ pub fn start(
                         device.clone(),
                         pkg_name.clone(),
                         tx.clone(),
-                        inspector_handle.address,
-                        inspector_handle.port,
                         release,
                         control_session.clone(),
                     );
@@ -854,8 +835,6 @@ pub fn start(
                         device.clone(),
                         pkg_name.clone(),
                         tx.clone(),
-                        inspector_handle.address,
-                        inspector_handle.port,
                         release,
                         control_session.clone(),
                     );
@@ -870,12 +849,8 @@ pub fn start(
                         }
                     }
                 }
-                ConsoleAction::ToggleInspector => {
-                    inspector_handle.send_toggle();
-                    session.state.pane = super::ConsoleType::Inspector;
-                }
-                ConsoleAction::ToggleInspectorTree => {
-                    session.state.inspector_full_tree = !session.state.inspector_full_tree;
+                ConsoleAction::ToggleInspector | ConsoleAction::ToggleInspectorTree => {
+                    session.notice("Run `aimer inspect` in another terminal for the widget tree".to_string());
                 }
                 ConsoleAction::ToggleSourceLocations => session.state.toggle_log_source(),
                 ConsoleAction::ToggleSelectionMode => {

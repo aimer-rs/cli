@@ -289,9 +289,6 @@ pub struct AppState {
     pub resource_monitor: ResourceMonitorStatus,
     pub build_pane: ScrollablePane,
     pub app_pane: ScrollablePane,
-    pub inspector_pane: ScrollablePane,
-    pub inspector_full_tree: bool,
-    pub inspector_cursor: usize,
     /// Whether the console is in Vim-style selection ("visual") mode. While
     /// `true`, dragging the mouse over the focused log pane highlights a
     /// character range that can be yanked to the clipboard. The scroll wheel
@@ -332,9 +329,6 @@ impl AppState {
             resource_monitor: ResourceMonitorStatus::default(),
             build_pane: ScrollablePane::new(),
             app_pane: ScrollablePane::new(),
-            inspector_pane: ScrollablePane::new(),
-            inspector_full_tree: false,
-            inspector_cursor: 0,
             selection_mode: false,
             selection: None,
             selecting: false,

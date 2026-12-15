@@ -123,6 +123,26 @@ struct ScreenshotArguments {
     jpeg_quality: Option<u8>,
 }
 
+#[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+struct TreeArguments {
+    /// Only the element with this id (the number after `#`) and what is in it.
+    #[serde(default)]
+    root: Option<u64>,
+    /// Only elements whose name, text or value holds this, ignoring case, with
+    /// their ancestors.
+    #[serde(default)]
+    find: Option<String>,
+    /// The deepest line level to print; what is left out is counted.
+    #[serde(default)]
+    max_depth: Option<u32>,
+    /// Include elements that are scrolled away or otherwise off screen.
+    #[serde(default)]
+    include_offscreen: bool,
+    /// One element per line, instead of folding chains of wrappers into one.
+    #[serde(default)]
+    expand: bool,
+}
+
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 struct RawInputArguments {
     /// Wire lines of the `aimer_prendre` protocol, sent in order, for example
@@ -289,6 +309,24 @@ impl AimerMcpServer {
     }
 
     #[tool(
+        name = "tree",
+        description = "Read the running app's widget tree as an indented outline: `Name #id [x,y widthxheight] \"text\" = \"value\"`, positions in the logical pixels the click tools take, so an element can be clicked at its middle without a screenshot. A chain of wrappers shares a line as `Outer › Inner`. By default only what is on screen is listed. Use find to look for one thing and root to open one element."
+    )]
+    fn tree(&self, Parameters(a): Parameters<TreeArguments>) -> CallToolResult {
+        let reply = self.request_app(
+            "tree",
+            json!({
+                "root": a.root,
+                "find": a.find,
+                "depth": a.max_depth,
+                "all": a.include_offscreen,
+                "expand": a.expand,
+            }),
+        );
+        tree_result(reply)
+    }
+
+    #[tool(
         name = "send_input",
         description = "Send raw aimer_prendre protocol lines to the app, in order, for events the other input tools do not cover: `back start|progress P|invoke|cancel`, `link URL`, `menu undo|redo|cut|copy|paste|select-all`, `file-hover PATH`, `file-hover-cancel`, `file-drop PATH`, `preedit RANGE TEXT`, `soft-backspace`, `touch ...`, `pinch`, `rotate`, `pan`, `quit`. The whole request is checked before anything is sent."
     )]
@@ -343,6 +381,37 @@ impl AimerMcpServer {
             }
         }
     }
+}
+
+/// The most lines of a tree one reply carries, so it does not fill a context.
+const TREE_LINE_LIMIT: usize = 1500;
+
+/// The result of a `tree`: the outline as plain text under a line of counts.
+fn tree_result(reply: anyhow::Result<Value>) -> CallToolResult {
+    let value = match reply {
+        Ok(value) => value,
+        Err(error) => return encode("tree", Err(error)),
+    };
+    let Some(outline) = value["outline"].as_str() else {
+        return encode("tree", Err(anyhow!("the session returned no tree")));
+    };
+    let (shown, elements) = (
+        value["shown"].as_u64().unwrap_or(0),
+        value["elements"].as_u64().unwrap_or(0),
+    );
+    let mut text = format!("{shown} of {elements} elements.\n");
+    let lines = outline.lines().count();
+    for line in outline.lines().take(TREE_LINE_LIMIT) {
+        text.push_str(line);
+        text.push('\n');
+    }
+    if lines > TREE_LINE_LIMIT {
+        text.push_str(&format!(
+            "… {} more lines: narrow it with find, root or max_depth.\n",
+            lines - TREE_LINE_LIMIT
+        ));
+    }
+    CallToolResult::success(vec![ContentBlock::text(text)])
 }
 
 /// The result of a `screenshot`: the picture, and a line saying how its pixels map

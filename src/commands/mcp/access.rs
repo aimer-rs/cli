@@ -50,7 +50,8 @@ pub(super) fn access_class(tool: &str) -> Access {
         | "swipe"
         | "pinch"
         | "send_input"
-        | "screenshot" => Access::Session,
+        | "screenshot"
+        | "tree" => Access::Session,
         "get_manifest"
         | "get_project_metadata"
         | "preview_manifest_edit"

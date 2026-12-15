@@ -2,7 +2,6 @@ pub mod event_drain;
 pub mod hotkeys;
 pub mod inline;
 pub mod input;
-pub mod inspector;
 pub mod log_history;
 pub mod smooth;
 pub mod stage;
@@ -12,20 +11,18 @@ pub mod ui;
 
 use std::fs::File;
 use std::io::{Write, stdout};
-use std::net::{IpAddr, Ipv4Addr};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-use self::inspector::InspectorServer;
 use crate::commands::run::Device;
 use crate::commands::run::pipeline::{self, RunContext, RunnerHandle};
 use crate::commands::run::utilities::get_project_root;
+use crate::inspector::{InspectorPane, Locate};
 use crate::session::{LogStream, SessionCommand, SessionHandle, SessionStatus};
 use crate::targets::Targets;
 use crate::tui::RawModeGuard;
-use anyhow::Context;
 use arboard::Clipboard;
 use crossbeam::channel::Sender;
 use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEventKind};
@@ -33,7 +30,16 @@ pub use inline::start as start_inline;
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 pub use state::{AppState, ConsoleType, PaneView, RunnerEvent, Selection, Status};
-use tokio::runtime::Runtime;
+
+/// How the inspector pane finds the app this run launched.
+fn locate_app(session: Option<SessionHandle>) -> Locate {
+    Box::new(move || {
+        session
+            .as_ref()
+            .ok_or_else(|| "this run has no control session (--no-mcp)".to_owned())
+            .and_then(SessionHandle::app_endpoint)
+    })
+}
 
 /// Spawn the per-target runner on a background thread, dispatching via the
 /// pipeline [`Runner`](crate::commands::run::pipeline::Runner) trait.
@@ -41,8 +47,6 @@ fn spawn_runner(
     device: Device,
     pkg_name: String,
     tx: Sender<RunnerEvent>,
-    inspector_address: IpAddr,
-    inspector_port: u16,
     release: bool,
     session: Option<SessionHandle>,
 ) -> RunnerHandle {
@@ -58,8 +62,6 @@ fn spawn_runner(
                 pkg_name,
                 tx,
                 current_child: current_child_clone,
-                inspector_address,
-                inspector_port,
                 release,
                 session: session.map(|session| session.scoped()),
                 cancelled: Arc::clone(&cancelled),
@@ -219,23 +221,7 @@ pub fn start(
     let mut terminal = Terminal::new(backend)?;
     let (tx, rx) = crossbeam::channel::unbounded();
     let mut state = AppState::new_for_tui();
-    // Starting inspector server
-    let inspector_runtime =
-        Runtime::new().context("failed to start inspector server tokio runtime")?;
-    let inspector_server_address = match device.target {
-        Targets::Ios | Targets::Android => IpAddr::V4(Ipv4Addr::new(0, 0, 0, 0)),
-        _ => IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)),
-    };
-    let inspector_handle =
-        match InspectorServer::start(inspector_server_address, 9229, inspector_runtime.handle()) {
-            Ok(handle) => handle,
-            Err(e) => {
-                let _ = tx.send(RunnerEvent::AppLog(
-                    format!("Failed to start inspector server: {}", e).into(),
-                ));
-                return Err(anyhow::anyhow!("failed to start inspector server: {e}"));
-            }
-        };
+    let mut inspector = InspectorPane::default();
     let frames = ["⠋", "⠙", "⠚", "⠞", "⠖", "⠦", "⠴", "⠲", "⠳", "⠓"];
     let running_frame = ["▣", "▤", "▥", "▦", "▧", "▨", "▣", "▤", "▥", "▦"];
     let mut frame_index = 0;
@@ -253,8 +239,6 @@ pub fn start(
         device.clone(),
         pkg_name.clone(),
         tx.clone(),
-        inspector_handle.address,
-        inspector_handle.port,
         release,
         session.clone(),
     );
@@ -297,8 +281,6 @@ pub fn start(
                         device.clone(),
                         pkg_name.clone(),
                         tx.clone(),
-                        inspector_handle.address,
-                        inspector_handle.port,
                         release,
                         session.clone(),
                     );
@@ -351,8 +333,13 @@ pub fn start(
             last_progress = Some(displayed_status);
         }
 
-        let inspector_state = inspector_handle.state.snapshot();
-        let inspector_address = inspector_handle.get_address();
+        // The app is read, and says it is inspected, only while the pane shows.
+        if state.pane == ConsoleType::Inspector {
+            inspector.show(|| locate_app(session.clone()));
+        } else {
+            inspector.hide();
+        }
+        inspector.poll();
         terminal.draw(|f| {
             state.resource_monitor = session
                 .as_ref()
@@ -361,8 +348,7 @@ pub fn start(
             ui::render(
                 f,
                 &mut state,
-                &inspector_state,
-                &inspector_address,
+                &mut inspector,
                 &frames,
                 &running_frame,
                 frame_index,
@@ -390,6 +376,9 @@ pub fn start(
         let terminal_width = terminal.size()?.width;
         for event in input::drain_terminal(timeout)? {
             match event {
+                // The inspector has its own keys, and while a search is being
+                // typed in it every letter is part of the search.
+                Event::Key(key) if state.pane == ConsoleType::Inspector && inspector.handle_key(key) => {}
                 Event::Key(key) => {
                     match (key.code, key.modifiers) {
                         (KeyCode::Char('1'), _) => {
@@ -432,8 +421,6 @@ pub fn start(
                                     device.clone(),
                                     pkg_name.clone(),
                                     tx.clone(),
-                                    inspector_handle.address,
-                                    inspector_handle.port,
                                     release,
                                     session.clone(),
                                 );
@@ -532,50 +519,33 @@ pub fn start(
                             state.clear_selection();
                         }
                         (KeyCode::F(12), _) => {
-                            inspector_handle.send_toggle();
+                            inspector.toggle_off();
                             state.pane = ConsoleType::Inspector;
                             state.clear_selection();
-                        }
-                        (KeyCode::Char('t'), _) if state.pane == ConsoleType::Inspector => {
-                            state.inspector_full_tree = !state.inspector_full_tree;
                         }
                         (KeyCode::Up, _) => match state.pane {
                             ConsoleType::Build => state.build_pane.scroll_up(1),
                             ConsoleType::App => state.app_pane.scroll_up(1),
                             ConsoleType::ResourceMonitor => {}
-                            ConsoleType::Inspector => {
-                                state.inspector_cursor = state.inspector_cursor.saturating_sub(1);
-                                if (state.inspector_cursor as u16) < state.inspector_pane.scroll {
-                                    state.inspector_pane.scroll = state.inspector_cursor as u16;
-                                }
-                            }
+                            ConsoleType::Inspector => {}
                         },
                         (KeyCode::Down, _) => match state.pane {
                             ConsoleType::Build => state.build_pane.scroll_down(1),
                             ConsoleType::App => state.app_pane.scroll_down(1),
                             ConsoleType::ResourceMonitor => {}
-                            ConsoleType::Inspector => {
-                                state.inspector_cursor = state.inspector_cursor.saturating_add(1);
-                            }
+                            ConsoleType::Inspector => {}
                         },
                         (KeyCode::PageUp, _) => match state.pane {
                             ConsoleType::Build => state.build_pane.scroll_up(10),
                             ConsoleType::App => state.app_pane.scroll_up(10),
                             ConsoleType::ResourceMonitor => {}
-                            ConsoleType::Inspector => {
-                                state.inspector_cursor = state.inspector_cursor.saturating_sub(10);
-                                if (state.inspector_cursor as u16) < state.inspector_pane.scroll {
-                                    state.inspector_pane.scroll = state.inspector_cursor as u16;
-                                }
-                            }
+                            ConsoleType::Inspector => {}
                         },
                         (KeyCode::PageDown, _) => match state.pane {
                             ConsoleType::Build => state.build_pane.scroll_down(10),
                             ConsoleType::App => state.app_pane.scroll_down(10),
                             ConsoleType::ResourceMonitor => {}
-                            ConsoleType::Inspector => {
-                                state.inspector_cursor = state.inspector_cursor.saturating_add(10);
-                            }
+                            ConsoleType::Inspector => {}
                         },
                         _ => {}
                     }
@@ -586,13 +556,13 @@ pub fn start(
                         MouseEventKind::ScrollUp => match state.pane {
                             ConsoleType::Build => state.build_pane.scroll_up(2),
                             ConsoleType::App => state.app_pane.scroll_up(2),
-                            ConsoleType::Inspector => state.inspector_pane.scroll_up(2),
+                            ConsoleType::Inspector => inspector.move_by(-2),
                             ConsoleType::ResourceMonitor => {}
                         },
                         MouseEventKind::ScrollDown => match state.pane {
                             ConsoleType::Build => state.build_pane.scroll_down(2),
                             ConsoleType::App => state.app_pane.scroll_down(2),
-                            ConsoleType::Inspector => state.inspector_pane.scroll_down(2),
+                            ConsoleType::Inspector => inspector.move_by(2),
                             ConsoleType::ResourceMonitor => {}
                         },
                         // A normal click on an app log row toggles its repeated
@@ -697,32 +667,10 @@ pub fn start_no_tui(
 ) -> anyhow::Result<()> {
     let (tx, rx) = crossbeam::channel::unbounded();
 
-    // Starting inspector server
-    let inspector_runtime =
-        Runtime::new().context("failed to start inspector server tokio runtime")?;
-
-    let inspector_server_address = match device.target {
-        Targets::Ios | Targets::Android => IpAddr::V4(Ipv4Addr::new(0, 0, 0, 0)),
-        _ => IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)),
-    };
-
-    let inspector_handle =
-        match InspectorServer::start(inspector_server_address, 9229, inspector_runtime.handle()) {
-            Ok(handle) => handle,
-            Err(e) => {
-                let _ = tx.send(RunnerEvent::AppLog(
-                    format!("Failed to start inspector server: {}", e).into(),
-                ));
-                return Err(anyhow::anyhow!("failed to start inspector server: {e}"));
-            }
-        };
-
     let mut current_child = spawn_runner(
         device.clone(),
         pkg_name.clone(),
         tx.clone(),
-        inspector_handle.address,
-        inspector_handle.port,
         release,
         session.clone(),
     );
@@ -746,8 +694,6 @@ pub fn start_no_tui(
                         device.clone(),
                         pkg_name.clone(),
                         tx.clone(),
-                        inspector_handle.address,
-                        inspector_handle.port,
                         release,
                         session.clone(),
                     );

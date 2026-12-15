@@ -1,6 +1,5 @@
 mod counter;
-
-use aimer::*;
+use aimer::AimerApp;
 use counter::Counter;
 
 // this is the entry point of the app

@@ -85,6 +85,7 @@ Once connected, your AI assistant can execute the following tools:
 - `left_click`, `right_click`, `middle_click`, `double_click`, `triple_click`, `mouse_move`, `left_click_drag`, `scroll`, `key`, and `type`: Drive the running app like a mouse and keyboard — the mouse glides to its targets along a curved, eased path rather than jumping, and a command sent mid-glide retargets it — in the vocabulary of the computer-use tools. Coordinates are `[x, y]` logical pixels from the top-left corner of the app's window; a click tool's `coordinate` is optional (without it the click happens wherever the mouse already is, once an earlier click, `mouse_move` or `scroll` has placed it), The click, `mouse_move`, `left_click_drag` and `scroll` tools take an optional `modifiers` list (`["shift"]`, `["ctrl", "shift"]`, or a name joined with `+` such as `"ctrl+alt"`) that holds those keys through the whole gesture, so a shift-click can extend a text selection. `scroll` is a smooth trackpad-style swipe and takes `scroll_direction`, `scroll_amount` (steps of 40 pixels) and an optional `coordinate` (without it, it scrolls wherever the mouse already is), `key` takes `text` such as `Return` or `ctrl+a`, and `type` types `text` a keystroke at a time at a human pace (a long text is typed faster, within about three seconds). The app shows a badge for as long as an agent holds the app: the MCP server tells the session an agent is remote-controlling it from its first app tool until it exits, and a one-shot `aimer input` or `aimer screenshot` counts for four seconds after it. `aimer run`'s own connection never shows it. They are listed only while an app is connected to the session — it has announced its input server, the session has reached it, and it is still running — not merely while the MCP server is attached; the server sends a tool-list-changed notification when that changes, and a client that ignores it sees them on its next listing. They need the attached app to accept input; see [Driving the app](#driving-the-app).
 - `tap`, `swipe`, and `pinch`: The touch gestures for an app on a phone or tablet.
 - `screenshot`: See the running app: a picture of its window as the app itself drew it, with nothing else on the screen. A pixel in the picture is a logical pixel by default, so its coordinates can be passed straight to the click, scroll and drag tools; `max_width` and `jpeg_quality` make it smaller, and the reply says what to divide by. Use it to check the result of an action.
+- `tree`: Read the running app's widget tree as an indented outline, `Name #id [x,y widthxheight] "text" = "value"`, with a chain of wrappers on one line. Positions are the logical pixels the click tools take. Only on-screen elements are listed unless `include_offscreen`; `find` searches names and text, `root` opens one element, `max_depth` limits the levels and `expand` gives every element its own line.
 - `send_input`: Send raw `aimer_prendre` protocol lines for events the tools above do not cover (`back`, `link`, `menu`, `file-drop`, `preedit`, `quit`, ...). The whole request is checked before anything is sent.
 - `get_resource_usage`: Read the latest app CPU, GPU, memory, PID, and thread sample.
 - `set_resource_monitor_interval`: Set the live sample interval to 500–3000 ms; omit `interval_ms` to restore the global default.
@@ -144,7 +145,7 @@ Tool calls follow a readers-writer rule, with a fair queue so a waiting write is
 | Read | `search_text`, `inspect_file`, docs, `status`, `get_*`, `list_sessions`, `attach_session`, `detach_session` (they change only the calling connection), and preview tools (`preview_edit`, `preview_manifest_edit`) | Any number at once |
 | Build | `cargo_check`, `cargo_test`, `cargo_run`, `check` | Run beside reads, one at a time |
 | Write | `apply_edit` | Runs alone |
-| Session | `restart_project`, `stop_project`, `clear_logs`, `set_resource_monitor_interval`, `record_resource_usage`, and every input tool (`left_click`, `key`, `type`, `scroll`, `tap`, `send_input`, `screenshot`, ...) | One at a time; control the running app, not the workspace files |
+| Session | `restart_project`, `stop_project`, `clear_logs`, `set_resource_monitor_interval`, `record_resource_usage`, and every input tool (`left_click`, `key`, `type`, `scroll`, `tap`, `send_input`, `screenshot`, `tree`, ...) | One at a time; control the running app, not the workspace files |
 
 A call that cannot get its lock within a minute (five for builds) returns a `busy` error that names the current holder; retry it shortly. Unlisted tools are treated as writes.
 
@@ -238,6 +239,8 @@ aimer input send "back invoke" "link aimer://item/7"
 ```sh
 aimer screenshot -o app.png          # the app's window, at its logical size
 aimer screenshot --jpeg 70 --width 800
+aimer tree                           # the widget tree on screen
+aimer tree --find Submit
 ```
 
 The picture is drawn by the app itself, so it holds only the app — no other window, no desktop — and needs no screen-recording permission. It works where the renderer can copy its frames out, which today is Metal on macOS and iOS; elsewhere the command says so at once.
