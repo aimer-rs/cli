@@ -7,6 +7,7 @@ pub mod clean;
 pub mod completions;
 pub mod components;
 pub mod create;
+pub(crate) mod crate_type;
 pub mod docs;
 pub mod doctor;
 pub(crate) mod icons;

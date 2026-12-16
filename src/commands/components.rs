@@ -12,6 +12,7 @@
 
 mod catalog;
 mod completion;
+mod inspector;
 mod ndk;
 mod packagers;
 
@@ -170,11 +171,24 @@ fn inspector_install_command(root: &Path, checkout: &Path, rev: &str) -> Command
 /// Builds the inspector window into the install `root`.
 pub(crate) fn install_inspector(root: &Path) -> anyhow::Result<()> {
     let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
-    if run(inspector_install_command(root, checkout, env!("AIMER_CLI_REV"))) {
-        Ok(())
-    } else {
+    if !run(inspector_install_command(root, checkout, env!("AIMER_CLI_REV"))) {
         bail!("building the inspector window failed")
     }
+    inspector::Build::current()
+        .record(root)
+        .context("recording what the inspector window was built from")
+}
+
+/// Whether the install `root` has an inspector window that this `aimer` would
+/// build from another framework.
+pub(crate) fn inspector_outdated(root: &Path) -> bool {
+    inspector_binary(root).is_some()
+        && inspector::Build::recorded(root) != Some(inspector::Build::current())
+}
+
+/// The inspector protocol the window in the install `root` speaks.
+pub(crate) fn inspector_protocol(root: &Path) -> u32 {
+    inspector::Build::recorded(root).map_or(inspector::FIRST_PROTOCOL, |build| build.protocol)
 }
 
 /// The command that removes the cargo `package` from the install `root`.
@@ -234,6 +248,9 @@ fn list(root: &Path) {
             }
             _ if !component.supported_here() => {
                 format!(" ({} only)", component.only_on.unwrap_or_default())
+            }
+            Source::Inspector if inspector_outdated(root) => {
+                " (outdated: `aimer components update inspector`)".to_owned()
             }
             _ => String::new(),
         };
@@ -334,9 +351,13 @@ fn remove_one(root: &Path, selection: &Selection) -> anyhow::Result<bool> {
         }),
         Source::AppImageTool => remove_binary(root, "appimagetool", || false),
         Source::InnoSetup => packagers::remove_inno_setup(root),
-        Source::Inspector => remove_binary(root, INSPECTOR_BINARY, || {
-            run(uninstall_command(root, INSPECTOR_PACKAGE))
-        }),
+        Source::Inspector => {
+            let removed = remove_binary(root, INSPECTOR_BINARY, || {
+                run(uninstall_command(root, INSPECTOR_PACKAGE))
+            })?;
+            inspector::Build::forget(root);
+            Ok(removed)
+        }
         Source::Ndk => Ok(!ndk::remove(root, selection.version.as_deref())?.is_empty()),
     }
 }
@@ -364,6 +385,108 @@ fn remove(root: &Path, names: &[String]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The command that brings the .NET tool `package` in the install `root` up to
+/// date.
+fn dotnet_update_command(root: &Path, package: &str) -> Command {
+    let mut cmd = Command::new("dotnet");
+    cmd.args(["tool", "update", "--tool-path"])
+        .arg(bin_dir(root))
+        .arg(package);
+    cmd
+}
+
+/// What an update of `names` covers: those, or without any, everything that is
+/// installed except the NDK, a new one of which is a large download beside the
+/// old.
+fn update_selections(root: &Path, names: &[String]) -> anyhow::Result<Vec<Selection>> {
+    if !names.is_empty() {
+        return resolve(names);
+    }
+    Ok(COMPONENTS
+        .iter()
+        .filter(|component| component.source != Source::Ndk && is_installed(root, component))
+        .map(|component| Selection {
+            component,
+            version: None,
+        })
+        .collect())
+}
+
+/// Whether updating `component` has anything to do. The package managers behind
+/// the other components answer this for themselves.
+fn needs_update(root: &Path, component: &Component, force: bool) -> bool {
+    force || component.source != Source::Inspector || inspector_outdated(root)
+}
+
+/// Update one installed selection.
+fn update_one(
+    root: &Path,
+    selection: &Selection,
+    force: bool,
+    accept_licenses: bool,
+) -> anyhow::Result<()> {
+    match selection.component.source {
+        Source::Cargo { package, .. } => {
+            // Cargo builds only a newer release, unless told otherwise.
+            let mut cmd = install_command(root, package);
+            if force {
+                cmd.arg("--force");
+            }
+            if run(cmd) {
+                Ok(())
+            } else {
+                bail!("`cargo install {package}` failed")
+            }
+        }
+        Source::Dotnet { package, .. } => {
+            if run(dotnet_update_command(root, package)) {
+                Ok(())
+            } else {
+                bail!("`dotnet tool update {package}` failed")
+            }
+        }
+        // The rest have one way in, which replaces what is there.
+        Source::AppImageTool | Source::InnoSetup | Source::Inspector | Source::Ndk => {
+            install_one(root, selection, accept_licenses)
+        }
+    }
+}
+
+/// Update `names` in the install `root`, or everything when there are none.
+/// `force` redoes what is already up to date.
+fn update(root: &Path, names: &[String], force: bool, accept_licenses: bool) -> anyhow::Result<()> {
+    let selections = update_selections(root, names)?;
+    if selections.is_empty() {
+        println!("Nothing to update.");
+    }
+    let mut failed = Vec::new();
+    for selection in selections {
+        let name = selection.component.name;
+        // The NDK may be asked for by version, one that is not there yet.
+        if selection.component.source != Source::Ndk && !is_installed(root, selection.component) {
+            println!("{} {name} is not installed", "•".dimmed());
+            continue;
+        }
+        if !needs_update(root, selection.component, force) {
+            println!("{} {name} is up to date", "•".dimmed());
+            continue;
+        }
+        println!("{} {name}", "Updating".bold());
+        match update_one(root, &selection, force, accept_licenses) {
+            Ok(()) => println!("{} {name}", "✔".green()),
+            Err(error) => {
+                eprintln!("{error:#}");
+                println!("{} {name}", "✘".red());
+                failed.push(name);
+            }
+        }
+    }
+    if !failed.is_empty() {
+        bail!("failed to update: {}", failed.join(", "));
+    }
+    Ok(())
+}
+
 /// What `aimer components` was asked to do.
 pub enum Action {
     List,
@@ -372,6 +495,11 @@ pub enum Action {
         accept_licenses: bool,
     },
     Remove(Vec<String>),
+    Update {
+        names: Vec<String>,
+        force: bool,
+        accept_licenses: bool,
+    },
 }
 
 pub fn execute(action: Action) -> anyhow::Result<()> {
@@ -386,5 +514,10 @@ pub fn execute(action: Action) -> anyhow::Result<()> {
             accept_licenses,
         } => add(&root, &names, accept_licenses),
         Action::Remove(names) => remove(&root, &names),
+        Action::Update {
+            names,
+            force,
+            accept_licenses,
+        } => update(&root, &names, force, accept_licenses),
     }
 }

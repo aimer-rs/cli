@@ -96,9 +96,21 @@ enum InputAction {
     #[command(allow_negative_numbers = true)]
     Scroll {
         direction: String,
-        /// Steps of 40 pixels.
+        /// Wheel steps, of 40 pixels unless `--step` says otherwise.
         #[arg(default_value_t = DEFAULT_SCROLL_AMOUNT)]
         amount: f32,
+        /// Pixels one wheel step scrolls.
+        #[arg(long, value_name = "PIXELS")]
+        step: Option<f32>,
+        /// Milliseconds the whole scroll takes, 1 to 3000.
+        #[arg(long, value_name = "MS", conflicts_with = "speed")]
+        duration: Option<u32>,
+        /// Pixels a second the scroll covers on average. Not with `--duration`.
+        #[arg(long, value_name = "PIXELS_PER_SECOND")]
+        speed: Option<f32>,
+        /// Milliseconds between two events of the scroll, 1 to 19; 12 by default.
+        #[arg(long, value_name = "MS")]
+        interval: Option<u32>,
         /// Glide the mouse here first. Without it the scroll happens wherever the
         /// mouse already is.
         #[arg(long, num_args = 2, value_names = ["X", "Y"])]
@@ -160,14 +172,24 @@ impl InputAction {
             Self::Scroll {
                 direction,
                 amount,
+                step,
+                duration,
+                speed,
+                interval,
                 at,
                 held,
             } => direction.parse().and_then(|direction| {
-                actions::scroll_with(
+                actions::scroll_by(
                     at.as_ref().map(|point| (point[0], point[1])),
                     direction,
                     *amount,
-                    held.held()?,
+                    &actions::ScrollOptions {
+                        modifiers: held.held()?,
+                        duration_millis: *duration,
+                        speed: *speed,
+                        step_pixels: *step,
+                        interval_millis: *interval,
+                    },
                 )
             }),
             Self::Key { spec } => actions::key(spec),
@@ -298,6 +320,39 @@ mod tests {
             lines(&["scroll", "down", "2", "--at", "10", "-20"]),
             ["glide 10 -20", "settle", "trackpad 0 -80"]
         );
+    }
+
+    #[test]
+    fn a_scroll_can_be_given_a_step_a_duration_or_a_speed_and_an_interval() {
+        assert_eq!(lines(&["scroll", "down", "2", "--step", "100"]), ["trackpad 0 -200"]);
+        assert_eq!(lines(&["scroll", "down", "--duration", "800"]), ["trackpad 0 -120 800"]);
+        // 120 pixels at 300 a second.
+        assert_eq!(lines(&["scroll", "down", "--speed", "300"]), ["trackpad 0 -120 400"]);
+        assert_eq!(lines(&["scroll", "up", "1", "--interval", "8"]), ["trackpad 0 40 every=8"]);
+        assert_eq!(
+            lines(&["scroll", "down", "1", "--at", "1", "2", "--duration", "500", "--interval", "5", "--mods", "ctrl"]),
+            ["glide 1 2 mods=ctrl", "settle", "trackpad 0 -40 500 mods=ctrl every=5"]
+        );
+    }
+
+    #[test]
+    fn a_scroll_option_out_of_range_or_a_duration_with_a_speed_is_refused() {
+        for args in [
+            &["scroll", "down", "--duration", "0"][..],
+            &["scroll", "down", "--duration", "9000"],
+            &["scroll", "down", "--speed", "0"],
+            &["scroll", "down", "--speed", "1"],
+            &["scroll", "down", "--step", "-4"],
+            &["scroll", "down", "--interval", "20"],
+            &["scroll", "down", "--duration", "500", "--speed", "300"],
+        ] {
+            let parsed = Cli::try_parse_from(std::iter::once("input").chain(args.iter().copied()));
+            let refused = match parsed {
+                Err(_) => true,
+                Ok(cli) => cli.input.action.lines().is_err(),
+            };
+            assert!(refused, "{args:?} must be refused");
+        }
     }
 
     #[test]

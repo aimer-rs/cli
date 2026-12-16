@@ -462,7 +462,13 @@ aimer inspect --install  # build (or rebuild) the inspector window, then open it
 The window is not installed with `aimer`. The first `aimer inspect` on a machine with a display asks whether to build
 it, which compiles the GUI framework and takes a while; a "no" is remembered. Over SSH, without `DISPLAY` or
 `WAYLAND_DISPLAY` on Linux, or when the answer is no, the tree is shown in the terminal. `aimer components add
-inspector` and `remove inspector` manage it too.
+inspector`, `update inspector` and `remove inspector` manage it too.
+
+Aimer records which framework the window was built from. When that differs from the one your `aimer` would build it
+from, `aimer components list` marks it outdated. `aimer update` rebuilds an installed window when the new release uses
+another framework, and leaves it alone otherwise. `aimer inspect` asks before rebuilding only when the window cannot
+read your app and a rebuilt one could; an older window that still can is opened as it is. A change made in a local
+framework checkout is not noticed, so use `aimer components update inspector --force` after one.
 
 In the terminal: `↑`/`↓` move, `←`/`→` fold, `/` searches, `p` switches inspecting in the app off and on, `t` lists
 off-screen elements too, `u` reads the tree again, `q` quits.
@@ -503,6 +509,9 @@ aimer components add ndk@27           # a specific NDK (27, r27, 27.3 or a full 
 aimer components add ndk --accept-licenses  # accept the Android SDK licence without asking (CI)
 aimer components remove trunk         # uninstall one or more components
 aimer components remove ndk           # remove every Aimer-managed NDK (ndk@27 removes just r27)
+aimer components update               # bring every installed component up to date, except the NDK
+aimer components update inspector     # rebuild one, only if it is outdated
+aimer components update --force       # redo what is already up to date
 ```
 
 With [shell completions](INSTALLATION.md#enable-shell-completions) enabled, <kbd>Tab</kbd> after

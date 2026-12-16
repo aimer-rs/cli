@@ -397,6 +397,7 @@ pub(crate) fn build_macos(release: bool, reporter: &dyn Reporter) -> anyhow::Res
     cargo
         .arg("rustc")
         .args(["--target", MACOS_RUST_TARGET, "--lib"]);
+    crate::commands::crate_type::apply(&mut cargo, MACOS_RUST_TARGET);
     if release {
         cargo.arg("--release");
     }
@@ -528,6 +529,7 @@ pub(crate) fn build_ios(
         .arg("--lib")
         .arg("--target")
         .arg(plan.rust_target);
+    crate::commands::crate_type::apply(&mut cargo, plan.rust_target);
     if release {
         cargo.arg("--release");
     }

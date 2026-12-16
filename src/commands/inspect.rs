@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::Duration;
 
-use aimer_prendre::Endpoint;
+use aimer_prendre::{Client, Endpoint, PROTOCOL_VERSION};
 use anyhow::{Context, bail};
 use clap::Args;
 use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
@@ -65,6 +65,33 @@ fn choose(tui: bool, display: bool, installed: bool, declined: bool, interactive
     }
 }
 
+/// What to do about an inspector window built from another framework.
+#[derive(Debug, PartialEq, Eq)]
+enum OldWindow {
+    /// Nothing is known that would help.
+    Silent,
+    /// It still reads the app, so only say that it is old.
+    Mention,
+    /// It cannot read the app and a rebuilt one could.
+    OfferRebuild,
+}
+
+/// For a window speaking the protocol `built`, where a rebuilt one would speak
+/// `current` and the app speaks `app`.
+fn about_old_window(built: u32, current: u32, app: Option<u32>) -> OldWindow {
+    match app {
+        Some(app) if app == built => OldWindow::Mention,
+        Some(app) if app == current => OldWindow::OfferRebuild,
+        _ => OldWindow::Silent,
+    }
+}
+
+/// The inspector protocol the app of `session` speaks, when it can be asked.
+fn app_protocol(session: &ControlClient) -> Option<u32> {
+    let at = endpoint(session).ok()?;
+    Client::connect(&at).ok()?.protocol_version().ok()
+}
+
 /// Whether a window can open on the operating system `os`, given which
 /// environment variables are `set`.
 fn has_display(os: &str, set: impl Fn(&str) -> bool) -> bool {
@@ -92,7 +119,8 @@ pub fn execute(args: &InspectArgs) -> anyhow::Result<()> {
     let mut binary = components::inspector_binary(&root);
     let mut front = choose(args.tui, display, binary.is_some(), declined.is_file(), interactive);
     if front == Front::Offer {
-        front = match ask()? {
+        let question = "Install the inspector window? This compiles the framework and takes a while.";
+        front = match ask(question)? {
             Some(true) => match components::install_inspector(&root) {
                 Ok(()) => {
                     binary = components::inspector_binary(&root);
@@ -111,6 +139,29 @@ pub fn execute(args: &InspectArgs) -> anyhow::Result<()> {
             None => Front::Terminal,
         };
     }
+    // One just built by `--install` is not old.
+    if front == Front::Window && components::inspector_outdated(&root) {
+        let built = components::inspector_protocol(&root);
+        match about_old_window(built, PROTOCOL_VERSION, app_protocol(&session)) {
+            OldWindow::Silent => {}
+            OldWindow::Mention => println!(
+                "The inspector window is from an older Aimer and still reads this app; \
+                 `aimer components update inspector` rebuilds it."
+            ),
+            OldWindow::OfferRebuild if !interactive => println!(
+                "The inspector window cannot read this app; `aimer components update inspector` rebuilds it."
+            ),
+            OldWindow::OfferRebuild => {
+                let question = "The inspector window is too old to read this app. Rebuild it now?";
+                if ask(question)? != Some(true) {
+                    front = Front::Terminal;
+                } else if let Err(error) = components::install_inspector(&root) {
+                    eprintln!("{error:#}\nShowing the tree here instead.");
+                    front = Front::Terminal;
+                }
+            }
+        }
+    }
     match (front, binary) {
         (Front::Window, Some(binary)) => window(&binary, &session),
         _ if interactive => terminal(session),
@@ -118,9 +169,9 @@ pub fn execute(args: &InspectArgs) -> anyhow::Result<()> {
     }
 }
 
-/// Asks whether to build the window: yes, no, or not now.
-fn ask() -> anyhow::Result<Option<bool>> {
-    print!("Install the inspector window? This compiles the framework and takes a while. [y/N] ");
+/// Asks `question`: yes, no, or not now.
+fn ask(question: &str) -> anyhow::Result<Option<bool>> {
+    print!("{question} [y/N] ");
     stdout().flush()?;
     let mut answer = String::new();
     stdin().read_line(&mut answer)?;
@@ -225,6 +276,16 @@ mod tests {
         assert_eq!(choose(false, true, false, false, false), Front::Terminal, "nobody to ask");
         assert_eq!(choose(false, false, true, false, true), Front::Terminal, "no display");
         assert_eq!(choose(true, true, true, false, true), Front::Terminal, "asked for");
+    }
+
+    #[test]
+    fn an_old_window_is_rebuilt_only_for_an_app_it_cannot_read() {
+        // (what the window speaks, what a rebuilt one would, what the app speaks)
+        assert_eq!(about_old_window(1, 1, Some(1)), OldWindow::Mention, "still reads it");
+        assert_eq!(about_old_window(1, 2, Some(1)), OldWindow::Mention, "the app is old too");
+        assert_eq!(about_old_window(1, 2, Some(2)), OldWindow::OfferRebuild);
+        assert_eq!(about_old_window(1, 2, Some(3)), OldWindow::Silent, "no rebuild would help");
+        assert_eq!(about_old_window(1, 2, None), OldWindow::Silent, "nobody to ask");
     }
 
     #[test]

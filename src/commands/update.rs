@@ -11,7 +11,11 @@ mod release;
 #[cfg(test)]
 mod tests;
 
+use std::process::Command;
+
 use anyhow::{Context, bail};
+
+use super::components;
 
 use release::{Decision, REPO, Release};
 
@@ -68,7 +72,27 @@ async fn run(options: &Options) -> anyhow::Result<()> {
     install::ensure_installed_build(&exe)?;
     update_to(&release, &exe).await?;
     println!("Updated aimer {current} -> {target}.");
+    refresh_inspector(&exe);
     Ok(())
+}
+
+/// The command that has the `aimer` at `exe` rebuild the inspector window,
+/// which it does only when its framework is not the one the window was built
+/// from.
+fn inspector_refresh_command(exe: &std::path::Path) -> Command {
+    let mut cmd = Command::new(exe);
+    cmd.args(["components", "update", "inspector"]);
+    cmd
+}
+
+/// Brings an installed inspector window along with the `aimer` just installed
+/// at `exe`. That one is asked, as only it knows its own framework.
+fn refresh_inspector(exe: &std::path::Path) {
+    let installed = components::aimer_root()
+        .is_ok_and(|root| components::inspector_binary(&root).is_some());
+    if installed && !inspector_refresh_command(exe).status().is_ok_and(|status| status.success()) {
+        eprintln!("The inspector window was not rebuilt; `aimer inspect --install` does it.");
+    }
 }
 
 /// Download, check and install `release` over the binary at `exe`.
@@ -125,4 +149,16 @@ async fn expected_checksum(release: &Release, archive_name: &str) -> anyhow::Res
                 release.tag_name
             )
         })
+}
+
+#[cfg(test)]
+mod inspector_tests {
+    use super::*;
+
+    #[test]
+    fn the_new_aimer_is_the_one_asked_to_rebuild_the_window() {
+        let cmd = inspector_refresh_command(std::path::Path::new("/opt/aimer"));
+        assert_eq!(cmd.get_program(), "/opt/aimer");
+        assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["components", "update", "inspector"]);
+    }
 }

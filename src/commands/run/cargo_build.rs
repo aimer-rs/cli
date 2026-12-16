@@ -7,6 +7,7 @@ use std::time::Duration;
 use crossbeam::channel::Sender;
 
 use crate::commands::assemble::link_flags;
+use crate::commands::crate_type;
 use crate::commands::run::capability_sources::configure_command;
 use crate::commands::run::cargo_message::{self, CargoMessage, ErrorReport, RenderedDiagnostics};
 use crate::commands::run::cargo_units::{self, UnitTracker};
@@ -87,9 +88,10 @@ pub fn cargo_command(target: &CargoBuildTarget, release: bool) -> Command {
         }
         CargoBuildTarget::Darwin => {
             let mut c = Command::new("cargo");
-            c.arg("build")
-                .args(["--target", "aarch64-apple-darwin", "--lib"])
-                .arg(cargo_message::MESSAGE_FORMAT);
+            c.arg("rustc")
+                .args(["--target", "aarch64-apple-darwin", "--lib"]);
+            crate_type::apply(&mut c, "aarch64-apple-darwin");
+            c.arg(cargo_message::MESSAGE_FORMAT);
             c
         }
         CargoBuildTarget::Desktop { bin_name } => {
@@ -103,7 +105,9 @@ pub fn cargo_command(target: &CargoBuildTarget, release: bool) -> Command {
         }
         CargoBuildTarget::Ios { rust_target } | CargoBuildTarget::IosSim { rust_target } => {
             let mut c = Command::new("cargo");
-            c.arg("rustc").arg("--lib").arg("--target").arg(rust_target).arg(cargo_message::MESSAGE_FORMAT).env("RUSTFLAGS","-C link-arg=-Wl,-U,_aimer_ios_request_frame -C link-arg=-Wl,-U,_aimer_ios_pause_frames");
+            c.arg("rustc").arg("--lib").arg("--target").arg(rust_target);
+            crate_type::apply(&mut c, rust_target);
+            c.arg(cargo_message::MESSAGE_FORMAT).env("RUSTFLAGS","-C link-arg=-Wl,-U,_aimer_ios_request_frame -C link-arg=-Wl,-U,_aimer_ios_pause_frames");
             c
         }
     };
@@ -606,10 +610,12 @@ mod tests {
         assert_eq!(
             cargo_args(&target, false),
             [
-                "build",
+                "rustc",
                 "--lib",
                 "--target",
                 "aarch64-linux-android",
+                "--crate-type",
+                "cdylib",
                 cargo_message::MESSAGE_FORMAT
             ]
         );

@@ -5,6 +5,7 @@ use anyhow::{Context, bail};
 
 use crate::commands::assemble::{ANDROID_DEFAULT_ABI, ensure_host_desktop};
 use crate::commands::components::ensure_ndk;
+use crate::commands::crate_type;
 use crate::commands::run::web::{configure_trunk, find_llvm_ar};
 use crate::config::{AimerManifest, resolve_cargo_package_name};
 use crate::errors::AimerError;
@@ -97,8 +98,9 @@ fn build_command(target: Targets, release: bool) -> anyhow::Result<Command> {
         }
         Targets::Macos => {
             let mut c = Command::new("cargo");
-            c.arg("build")
+            c.arg("rustc")
                 .args(["--target", "aarch64-apple-darwin", "--lib"]);
+            crate_type::apply(&mut c, "aarch64-apple-darwin");
             if release {
                 c.arg("--release");
             }
@@ -106,7 +108,9 @@ fn build_command(target: Targets, release: bool) -> anyhow::Result<Command> {
         }
         Targets::Ios => {
             let mut c = Command::new("cargo");
-            c.arg("build").args(["--target", "aarch64-apple-ios", "--lib"]).env("RUSTFLAGS","-C link-arg=-Wl,-U,_aimer_ios_request_frame -C link-arg=-Wl,-U,_aimer_ios_pause_frames");
+            c.arg("rustc").args(["--target", "aarch64-apple-ios", "--lib"]);
+            crate_type::apply(&mut c, "aarch64-apple-ios");
+            c.env("RUSTFLAGS","-C link-arg=-Wl,-U,_aimer_ios_request_frame -C link-arg=-Wl,-U,_aimer_ios_pause_frames");
             if release {
                 c.arg("--release");
             }
@@ -114,7 +118,9 @@ fn build_command(target: Targets, release: bool) -> anyhow::Result<Command> {
         }
         Targets::IosSimulator => {
             let mut c = Command::new("cargo");
-            c.arg("build").args(["--target", "aarch64-apple-ios-sim", "--lib"]).env("RUSTFLAGS","-C link-arg=-Wl,-U,_aimer_ios_request_frame -C link-arg=-Wl,-U,_aimer_ios_pause_frames");
+            c.arg("rustc").args(["--target", "aarch64-apple-ios-sim", "--lib"]);
+            crate_type::apply(&mut c, "aarch64-apple-ios-sim");
+            c.env("RUSTFLAGS","-C link-arg=-Wl,-U,_aimer_ios_request_frame -C link-arg=-Wl,-U,_aimer_ios_pause_frames");
             if release {
                 c.arg("--release");
             }
@@ -152,6 +158,23 @@ mod tests {
             .get_args()
             .map(|a| a.to_string_lossy().to_string())
             .collect())
+    }
+
+    #[test]
+    fn the_apple_builds_ask_only_for_the_static_library() {
+        for target in [Targets::Macos, Targets::Ios, Targets::IosSimulator] {
+            let args = args_of(target, true).expect("apple build");
+            assert_eq!(args[0], "rustc", "{args:?}");
+            assert_eq!(
+                args.iter().filter(|arg| *arg == "--crate-type").count(),
+                1,
+                "{args:?}"
+            );
+            assert!(
+                args.windows(2).any(|pair| pair == ["--crate-type", "staticlib"]),
+                "{args:?}"
+            );
+        }
     }
 
     #[test]

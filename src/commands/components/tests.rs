@@ -311,3 +311,84 @@ fn the_inspector_is_built_from_the_checkout_when_there_is_one() {
     assert!(from_checkout.contains(&"--path".to_owned()), "{from_checkout:?}");
     assert!(!from_checkout.contains(&"--git".to_owned()), "{from_checkout:?}");
 }
+
+/// An install root with an inspector window in it, recorded as built by `build`.
+fn root_with_window(build: Option<inspector::Build>) -> tempfile::TempDir {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(bin_dir(root.path())).unwrap();
+    std::fs::write(binary_path(root.path(), INSPECTOR_BINARY), "").unwrap();
+    if let Some(build) = build {
+        build.record(root.path()).unwrap();
+    }
+    root
+}
+
+fn older_build() -> inspector::Build {
+    inspector::Build {
+        framework: "25.0.0".into(),
+        ..inspector::Build::current()
+    }
+}
+
+#[test]
+fn a_window_from_another_framework_or_from_before_records_is_outdated() {
+    let current = root_with_window(Some(inspector::Build::current()));
+    assert!(!inspector_outdated(current.path()));
+    assert!(inspector_outdated(root_with_window(Some(older_build())).path()));
+    assert!(inspector_outdated(root_with_window(None).path()));
+}
+
+#[test]
+fn no_window_is_not_an_outdated_one() {
+    assert!(!inspector_outdated(tempfile::tempdir().unwrap().path()));
+}
+
+#[test]
+fn a_window_from_before_records_speaks_the_first_protocol() {
+    assert_eq!(inspector_protocol(root_with_window(None).path()), 1);
+    let newer = inspector::Build {
+        protocol: 7,
+        ..inspector::Build::current()
+    };
+    assert_eq!(inspector_protocol(root_with_window(Some(newer)).path()), 7);
+}
+
+#[test]
+fn an_update_rebuilds_the_window_only_when_it_is_outdated_or_forced() {
+    let inspector = component("inspector");
+    let current = root_with_window(Some(inspector::Build::current()));
+    assert!(!needs_update(current.path(), inspector, false));
+    assert!(needs_update(current.path(), inspector, true));
+    let older = root_with_window(Some(older_build()));
+    assert!(needs_update(older.path(), inspector, false));
+}
+
+#[test]
+fn an_update_of_nothing_in_particular_takes_what_is_installed_but_the_ndk() {
+    let root = root_with_window(None);
+    fake_ndk(root.path(), "27.3.13750724");
+    let picked: Vec<_> = update_selections(root.path(), &[])
+        .unwrap()
+        .into_iter()
+        .map(|selection| selection.component.name)
+        .collect();
+    assert_eq!(picked, ["inspector"]);
+    let named = update_selections(root.path(), &["ndk".to_string()]).unwrap();
+    assert_eq!(named, [selection(ndk(), None)]);
+    assert!(update_selections(root.path(), &["nothing".to_string()]).is_err());
+}
+
+#[test]
+fn removing_the_window_forgets_what_built_it() {
+    let root = root_with_window(Some(older_build()));
+    assert!(remove_one(root.path(), &selection(component("inspector"), None)).unwrap());
+    assert_eq!(inspector::Build::recorded(root.path()), None);
+}
+
+#[test]
+fn a_dotnet_tool_is_updated_in_the_managed_bin() {
+    let root = Path::new("/tmp/aimer-root");
+    let cmd = dotnet_update_command(root, "wix");
+    assert_eq!(args(&cmd)[..3], ["tool", "update", "--tool-path"]);
+    assert_eq!(args(&cmd).last().unwrap(), "wix");
+}

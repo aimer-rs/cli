@@ -172,15 +172,24 @@ fn the_cargo_command_builds_the_library_for_the_triple() {
     };
     assert_eq!(
         args(false),
-        ["build", "--lib", "--target", "x86_64-linux-android"]
+        [
+            "rustc",
+            "--lib",
+            "--target",
+            "x86_64-linux-android",
+            "--crate-type",
+            "cdylib"
+        ]
     );
     assert_eq!(
         args(true),
         [
-            "build",
+            "rustc",
             "--lib",
             "--target",
             "x86_64-linux-android",
+            "--crate-type",
+            "cdylib",
             "--release"
         ]
     );

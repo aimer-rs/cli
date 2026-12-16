@@ -268,7 +268,10 @@ impl Ndk {
 /// The cargo invocation for the `triple`, without any NDK environment.
 fn plain_cargo_command(triple: &str, release: bool) -> Command {
     let mut cmd = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
-    cmd.args(["build", "--lib", "--target", triple]);
+    // `rustc` and not `build`: only it takes `--crate-type`, which keeps the
+    // manifest's other crate types out of the Android build.
+    cmd.args(["rustc", "--lib", "--target", triple]);
+    crate::commands::crate_type::apply(&mut cmd, triple);
     if release {
         cmd.arg("--release");
     }

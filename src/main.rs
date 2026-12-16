@@ -13,6 +13,7 @@ pub mod commands;
 pub mod console;
 mod consts;
 pub mod errors;
+mod global_args;
 mod inspector;
 pub mod resource_monitor;
 pub mod session;
@@ -32,9 +33,8 @@ struct Cli {
     #[arg(short = 'v', long = "version")]
     version: bool,
 
-    /// Enable verbose (debug) logging
-    #[arg(long, global = true)]
-    verbose: bool,
+    #[command(flatten)]
+    global: global_args::GlobalArgs,
 }
 
 /// Initialise the tracing subscriber. Honours `RUST_LOG` if set, otherwise
@@ -340,6 +340,21 @@ enum ComponentsAction {
         accept_licenses: bool,
     },
 
+    /// Rebuild or reinstall installed components
+    Update {
+        /// Components to update; without any, every installed one but the NDK
+        #[arg(add = ArgValueCompleter::new(commands::components::complete_installed))]
+        names: Vec<String>,
+
+        /// Redo components that are already up to date
+        #[arg(long)]
+        force: bool,
+
+        /// Accept the licences a component requires without asking
+        #[arg(long)]
+        accept_licenses: bool,
+    },
+
     /// Remove one or more installed components
     Remove {
         /// Components to remove, for example `trunk`
@@ -360,7 +375,9 @@ fn main() -> anyhow::Result<()> {
     clap_complete::env::CompleteEnv::with_factory(Cli::command).complete();
 
     let cli = Cli::parse();
-    init_logging(cli.verbose);
+    // Before anything starts a thread or a child process: see `apply_env`.
+    cli.global.apply_env();
+    init_logging(cli.global.verbose);
 
     #[cfg(debug_assertions)]
     apply_project_dir_override(var_os("MY_PROJECT_DIR").as_deref())?;
@@ -562,6 +579,15 @@ fn main() -> anyhow::Result<()> {
                     accept_licenses: *accept_licenses,
                 },
                 Some(ComponentsAction::Remove { names }) => Action::Remove(names.clone()),
+                Some(ComponentsAction::Update {
+                    names,
+                    force,
+                    accept_licenses,
+                }) => Action::Update {
+                    names: names.clone(),
+                    force: *force,
+                    accept_licenses: *accept_licenses,
+                },
             })?;
         }
         Some(Commands::Completions { shell, install }) => {
@@ -935,6 +961,24 @@ mod tests {
         };
         assert!(check && force);
         assert_eq!(version.as_deref(), Some("0.9.1"));
+    }
+
+    #[test]
+    fn components_update_takes_names_or_none() {
+        for (line, expected, forced) in [
+            (&["aimer", "components", "update"][..], &[][..], false),
+            (&["aimer", "components", "update", "inspector", "--force"][..], &["inspector"][..], true),
+        ] {
+            let cli = Cli::try_parse_from(line).unwrap();
+            let Some(Commands::Components {
+                action: Some(ComponentsAction::Update { names, force, .. }),
+            }) = cli.command
+            else {
+                panic!("{line:?} is not an update");
+            };
+            assert_eq!(names, expected);
+            assert_eq!(force, forced);
+        }
     }
 
     #[test]

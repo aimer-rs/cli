@@ -516,6 +516,21 @@ fn build_macos_asks_cargo_for_the_requested_profile() {
             release,
             "release = {release}"
         );
+        assert_builds_only(&steps[0].1, "staticlib");
+    }
+}
+
+/// The crate type goes in front of the `--` that starts the compiler's own
+/// arguments, and is the only one asked for.
+fn assert_builds_only(args: &[String], crate_type: &str) {
+    let at = args
+        .iter()
+        .position(|arg| arg == "--crate-type")
+        .unwrap_or_else(|| panic!("no --crate-type in {args:?}"));
+    assert_eq!(args[at + 1], crate_type, "{args:?}");
+    assert_eq!(args.iter().filter(|arg| *arg == "--crate-type").count(), 1);
+    if let Some(rustc_args) = args.iter().position(|arg| arg == "--") {
+        assert!(at < rustc_args, "{args:?}");
     }
 }
 
@@ -528,6 +543,7 @@ fn build_ios_asks_cargo_for_the_requested_profile() {
         let steps = reporter.steps.lock().unwrap();
         assert!(steps[0].1.contains(&plan.rust_target.to_string()));
         assert_eq!(steps[0].1.contains(&"--release".to_string()), release);
+        assert_builds_only(&steps[0].1, "staticlib");
     }
 }
 
@@ -548,10 +564,12 @@ fn build_android_targets_the_abi_of_the_plan() {
     assert_eq!(
         steps[0].1,
         vec![
-            "build",
+            "rustc",
             "--lib",
             "--target",
             "x86_64-linux-android",
+            "--crate-type",
+            "cdylib",
             "--release"
         ]
     );

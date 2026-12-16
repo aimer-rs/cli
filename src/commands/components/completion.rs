@@ -59,7 +59,7 @@ mod tests {
             .map(|component| component.name)
             .collect();
         assert_eq!(names, expected);
-        assert!(names.starts_with(&["ndk".to_string(), "trunk".to_string()]));
+        assert!(names.starts_with(&["ndk".to_string(), "inspector".to_string(), "trunk".to_string()]));
     }
 
     #[test]

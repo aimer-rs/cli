@@ -90,6 +90,21 @@ struct ScrollArguments {
     /// How many wheel steps to scroll. Defaults to 3.
     #[serde(default)]
     scroll_amount: Option<f32>,
+    /// How many pixels one wheel step is. Defaults to 40.
+    #[serde(default)]
+    scroll_step: Option<f32>,
+    /// How many milliseconds the whole scroll takes, 1 to 3000. Not with
+    /// `scroll_speed`. By default the time follows the distance.
+    #[serde(default)]
+    scroll_duration: Option<u32>,
+    /// How many pixels a second the scroll covers on average. Not with
+    /// `scroll_duration`.
+    #[serde(default)]
+    scroll_speed: Option<f32>,
+    /// How many milliseconds pass between two events of the scroll, 1 to 19.
+    /// Defaults to 12.
+    #[serde(default)]
+    scroll_interval: Option<u32>,
     #[doc = modifiers_doc!()]
     #[serde(default)]
     modifiers: Option<Vec<String>>,
@@ -234,18 +249,24 @@ impl AimerMcpServer {
 
     #[tool(
         name = "scroll",
-        description = "Scroll smoothly, as a trackpad swipe does, by scroll_amount steps of 40 pixels (default 3) in scroll_direction: up, down, left or right. With coordinate the mouse glides there first; without it the scroll happens wherever the mouse already is."
+        description = "Scroll smoothly, as a trackpad swipe does, by scroll_amount steps (default 3) of scroll_step pixels (default 40) in scroll_direction: up, down, left or right. scroll_duration (milliseconds, 1 to 3000) or scroll_speed (pixels a second), not both, sets how long it takes; scroll_interval (milliseconds, 1 to 19) sets the time between its events. With coordinate the mouse glides there first; without it the scroll happens wherever the mouse already is."
     )]
     fn scroll(&self, Parameters(a): Parameters<ScrollArguments>) -> CallToolResult {
         let commands = a
             .scroll_direction
             .parse::<Direction>()
             .and_then(|direction| {
-                actions::scroll_with(
+                actions::scroll_by(
                     a.coordinate.map(|c| (c[0], c[1])),
                     direction,
                     a.scroll_amount.unwrap_or(DEFAULT_SCROLL_AMOUNT),
-                    held(a.modifiers.as_deref())?,
+                    &actions::ScrollOptions {
+                        modifiers: held(a.modifiers.as_deref())?,
+                        duration_millis: a.scroll_duration,
+                        speed: a.scroll_speed,
+                        step_pixels: a.scroll_step,
+                        interval_millis: a.scroll_interval,
+                    },
                 )
             });
         self.drive("scroll", commands)
