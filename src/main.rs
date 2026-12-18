@@ -225,6 +225,10 @@ enum Commands {
         release: bool,
     },
 
+    /// Run `cargo check`, also for another target (--target <triple>) with its
+    /// C toolchain set up
+    Check(commands::check::CheckArgs),
+
     /// Assemble the distributable platform bundle (.app, .apk, .ipa, ...)
     Assemble {
         /// Target platform to bundle for (macos, android, ios, web, ...)
@@ -517,6 +521,7 @@ fn main() -> anyhow::Result<()> {
                 package.clone(),
             )?;
         }
+        Some(Commands::Check(args)) => commands::check::execute(args.clone())?,
         Some(Commands::Assemble {
             platform,
             package,

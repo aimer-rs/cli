@@ -12,6 +12,8 @@ pub(crate) enum Source {
     Inspector,
     /// The Android NDK, downloaded from Google into `~/.aimer/ndk`.
     Ndk,
+    /// Zig, downloaded from ziglang.org into `~/.aimer/zig`.
+    Zig,
     /// A .NET global tool, installed with `dotnet tool install --tool-path`.
     Dotnet {
         /// The NuGet package `dotnet tool install` fetches.
@@ -66,6 +68,30 @@ pub(crate) const COMPONENTS: &[Component] = &[
             binary: "trunk",
         },
         purpose: "Web (wasm) dev server & bundler",
+        only_on: None,
+    },
+    Component {
+        name: "zig",
+        source: Source::Zig,
+        purpose: "C compiler for `aimer check` of Linux targets from another OS (with zigbuild)",
+        only_on: None,
+    },
+    Component {
+        name: "zigbuild",
+        source: Source::Cargo {
+            package: "cargo-zigbuild",
+            binary: "cargo-zigbuild",
+        },
+        purpose: "`cargo zigbuild`, for `aimer check` of Linux targets from another OS (needs zig)",
+        only_on: None,
+    },
+    Component {
+        name: "xwin",
+        source: Source::Cargo {
+            package: "cargo-xwin",
+            binary: "cargo-xwin",
+        },
+        purpose: "`cargo xwin`, for `aimer check` of Windows MSVC targets (first use downloads ~1 GB of Windows SDK)",
         only_on: None,
     },
     Component {

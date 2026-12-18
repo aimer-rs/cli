@@ -6,15 +6,17 @@
 //! `cargo uninstall --root` can take them out again. The Android NDK is
 //! downloaded from Google into `~/.aimer/ndk` (see [`ndk`]). The installer
 //! generators `aimer package` needs (`appimagetool`, Inno Setup, WiX) are
-//! managed too (see [`packagers`]).
-//! [`expose_on_path`] appends the `bin` directory to `PATH`, so a tool is found
-//! whenever the user has not got it on `PATH` already.
+//! managed too (see [`packagers`]), and so is Zig, which `cargo zigbuild` uses
+//! to cross check Linux targets (see [`zig`]).
+//! [`expose_on_path`] appends the `bin` directory and Zig's to `PATH`, so a
+//! tool is found whenever the user has not got it on `PATH` already.
 
 mod catalog;
 mod completion;
 mod inspector;
 mod ndk;
 mod packagers;
+mod zig;
 
 use std::env;
 use std::ffi::OsString;
@@ -62,6 +64,7 @@ fn is_installed(root: &Path, component: &Component) -> bool {
         Source::InnoSetup => packagers::iscc_path(root).is_file(),
         Source::Inspector => inspector_binary(root).is_some(),
         Source::Ndk => !ndk::installed(root).is_empty(),
+        Source::Zig => zig::executable(root).is_file(),
     }
 }
 
@@ -78,17 +81,26 @@ pub(crate) fn path_with_managed_bin(path: Option<OsString>, bin: &Path) -> OsStr
     env::join_paths(entries).unwrap_or_default()
 }
 
-/// Make the executables in `~/.aimer/bin` visible to the commands Aimer runs.
+/// Make the executables in `~/.aimer/bin`, and Zig in `~/.aimer/zig`, visible
+/// to the commands Aimer runs.
 ///
-/// Does nothing when the directory does not exist, so users who never run
+/// Does nothing for a directory that does not exist, so users who never run
 /// `aimer components add` see no difference.
 pub fn expose_on_path() {
     let Ok(root) = aimer_root() else { return };
-    let bin = bin_dir(&root);
-    if !bin.is_dir() {
+    let dirs: Vec<PathBuf> = [bin_dir(&root), zig::dir(&root)]
+        .into_iter()
+        .filter(|dir| dir.is_dir())
+        .collect();
+    if dirs.is_empty() {
         return;
     }
-    let path = path_with_managed_bin(env::var_os("PATH"), &bin);
+    let path = dirs
+        .iter()
+        .fold(env::var_os("PATH"), |path, dir| {
+            Some(path_with_managed_bin(path, dir))
+        })
+        .unwrap_or_default();
     // SAFETY: called at the start of `main`, before any thread is spawned.
     unsafe { env::set_var("PATH", path) };
 }
@@ -101,8 +113,8 @@ struct Selection {
     version: Option<String>,
 }
 
-/// Look up each of `names`, failing on the first unknown one. Only the NDK
-/// accepts a version (`ndk@27`).
+/// Look up each of `names`, failing on the first unknown one. Only the NDK and
+/// Zig accept a version (`ndk@27`, `zig@0.15`).
 fn resolve(names: &[String]) -> anyhow::Result<Vec<Selection>> {
     let mut resolved: Vec<Selection> = Vec::new();
     for name in names {
@@ -116,7 +128,7 @@ fn resolve(names: &[String]) -> anyhow::Result<Vec<Selection>> {
                 catalog::names()
             )
         })?;
-        if version.is_some() && component.source != Source::Ndk {
+        if version.is_some() && !matches!(component.source, Source::Ndk | Source::Zig) {
             bail!("component '{name}' does not take a version");
         }
         let selection = Selection { component, version };
@@ -246,6 +258,9 @@ fn list(root: &Path) {
                     format!(" [{}]", versions.join(", "))
                 }
             }
+            Source::Zig => zig::installed_version(root)
+                .map(|version| format!(" [{version}]"))
+                .unwrap_or_default(),
             _ if !component.supported_here() => {
                 format!(" ({} only)", component.only_on.unwrap_or_default())
             }
@@ -293,6 +308,7 @@ fn install_one(root: &Path, selection: &Selection, accept_licenses: bool) -> any
         Source::InnoSetup => packagers::install_inno_setup(root),
         Source::Inspector => install_inspector(root),
         Source::Ndk => ndk::install(root, selection.version.as_deref(), accept_licenses),
+        Source::Zig => zig::install(root, selection.version.as_deref()),
     }
 }
 
@@ -359,6 +375,7 @@ fn remove_one(root: &Path, selection: &Selection) -> anyhow::Result<bool> {
             Ok(removed)
         }
         Source::Ndk => Ok(!ndk::remove(root, selection.version.as_deref())?.is_empty()),
+        Source::Zig => zig::remove(root),
     }
 }
 
@@ -446,9 +463,11 @@ fn update_one(
             }
         }
         // The rest have one way in, which replaces what is there.
-        Source::AppImageTool | Source::InnoSetup | Source::Inspector | Source::Ndk => {
-            install_one(root, selection, accept_licenses)
-        }
+        Source::AppImageTool
+        | Source::InnoSetup
+        | Source::Inspector
+        | Source::Ndk
+        | Source::Zig => install_one(root, selection, accept_licenses),
     }
 }
 

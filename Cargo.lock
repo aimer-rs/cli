@@ -167,6 +167,7 @@ dependencies = [
  "aimer_canvas",
  "aimer_events",
  "aimer_macro",
+ "aimer_shape",
  "aimer_time",
  "aimer_tls",
  "aimer_utils",
@@ -412,6 +413,7 @@ version = "26.0.0-alpha"
 dependencies = [
  "aimer_attribute",
  "aimer_canvas",
+ "aimer_events",
  "aimer_widget",
 ]
 
@@ -428,6 +430,7 @@ dependencies = [
  "aimer_color",
  "aimer_cupid",
  "aimer_rubick",
+ "aimer_shape",
  "aimer_widget",
 ]
 
@@ -468,6 +471,7 @@ dependencies = [
  "aimer_alloc",
  "aimer_cupid_gpu",
  "aimer_pipeline_core",
+ "aimer_shape",
  "aimer_transpiler",
 ]
 

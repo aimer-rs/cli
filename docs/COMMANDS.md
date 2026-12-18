@@ -6,6 +6,7 @@
 - [`aimer init`](#aimer-init)
 - [`aimer run`](#aimer-run)
 - [`aimer build`](#aimer-build)
+- [`aimer check`](#aimer-check)
 - [`aimer assemble`](#aimer-assemble)
 - [`aimer package`](#aimer-package)
 - [`aimer doctor`](#aimer-doctor)
@@ -97,6 +98,50 @@ aimer build [OPTIONS]
 | `--target`  | `-t` | Target platform to compile for (defaults to `[build].default_target` in `Aimer.toml`) |
 | `--package` | `-p` | Select an Aimer package in a Cargo workspace                                        |
 | `--release` | `-r` | Compile with release optimizations                                                    |
+
+---
+
+## `aimer check`
+
+Runs `cargo check` in the current Cargo workspace, optionally for another target. It does not need an `Aimer.toml`, so
+it also works on the framework workspace itself.
+
+```bash
+aimer check [OPTIONS] [-- <CARGO_ARGS>...]
+```
+
+**Options:**
+
+| Option                  | Flag | Description                                                              |
+|:------------------------|:-----|:-------------------------------------------------------------------------|
+| `--target`              | `-t` | Rust target triple to check for, e.g. `x86_64-unknown-linux-gnu`         |
+| `--package`             | `-p` | Check only this package                                                  |
+| `--workspace`           |      | Check every package in the workspace                                     |
+| `--all-targets`         |      | Check libraries, binaries, examples, tests and benches                   |
+| `--tests`               |      | Check the tests too                                                      |
+| `--features`            | `-F` | Features to enable, comma separated                                      |
+| `--all-features`        |      | Enable every feature                                                     |
+| `--no-default-features` |      | Disable the default features                                             |
+| `--release`             | `-r` | Check with the release profile                                           |
+| `--locked`              |      | Fail instead of updating `Cargo.lock`                                    |
+
+Anything after `--` is passed to `cargo check` as it is, e.g. `aimer check -- --lib --message-format short`.
+
+**Cross checks.** A check compiles no code for your crates to run, but it does run every build script, and C
+dependencies such as `aws-lc-sys` compile C for the *target* there. So a cross check needs a C toolchain for the target:
+
+| Target                                  | What `aimer check` uses                                                      |
+|:----------------------------------------|:-----------------------------------------------------------------------------|
+| `*-linux-android`                       | The Android NDK's compilers (offers to install the NDK when it is missing)   |
+| Linux, from another OS or architecture  | `cargo-zigbuild check`, when `cargo-zigbuild` and zig are installed          |
+| `*-windows-gnu`, from another OS        | `cargo-zigbuild check`                                                       |
+| `*-windows-msvc`, from another OS       | `cargo xwin check`, when `cargo-xwin` is installed                           |
+| Anything else                           | Plain `cargo check`                                                          |
+
+When the helper is missing the check still runs as plain `cargo check`, since a package without C build scripts passes
+anyway; if it fails, the message names what to install. `aimer components add zig zigbuild xwin` installs all three
+(see [`aimer components`](#aimer-components)). The Rust target itself must be installed
+(`rustup target add <triple>`); `aimer check` tells you when it is not.
 
 ---
 
@@ -507,6 +552,8 @@ aimer components add trunk wasm-pack  # install one or more components
 aimer components add ndk              # download and install the latest Android NDK
 aimer components add ndk@27           # a specific NDK (27, r27, 27.3 or a full version)
 aimer components add ndk --accept-licenses  # accept the Android SDK licence without asking (CI)
+aimer components add zig zigbuild xwin      # what `aimer check` needs to cross check Linux and Windows
+aimer components add zig@0.15         # a specific Zig (0.15 picks the newest 0.15.x)
 aimer components remove trunk         # uninstall one or more components
 aimer components remove ndk           # remove every Aimer-managed NDK (ndk@27 removes just r27)
 aimer components update               # bring every installed component up to date, except the NDK
@@ -527,6 +574,9 @@ suggests the installed ones.
 | `trunk`        | `trunk`                                   | Web (wasm) dev server and bundler          |
 | `wasm-bindgen` | `wasm-bindgen-cli`                        | Web (wasm) JavaScript bindings             |
 | `wasm-pack`    | `wasm-pack`                               | Web (wasm) package builder                 |
+| `zig`          | Zig, to `~/.aimer/zig`                    | C compiler of `zigbuild`                   |
+| `zigbuild`     | `cargo-zigbuild`                          | `aimer check` of Linux targets from another OS |
+| `xwin`         | `cargo-xwin`                              | `aimer check` of Windows MSVC targets from another OS |
 | `appimagetool` | `appimagetool`, to `~/.aimer/bin` (Linux only) | `aimer package linux` (`.AppImage`)   |
 | `inno-setup`   | Inno Setup, to `~/.aimer/innosetup` (Windows only) | `aimer package windows` (`setup.exe`) |
 | `wix`          | WiX Toolset (`dotnet tool`), to `~/.aimer/bin` (Windows only) | `aimer package windows -f msi` |
@@ -547,6 +597,19 @@ suggests the installed ones.
 - `add wix` runs `dotnet tool install --tool-path ~/.aimer/bin wix`, so it needs the .NET SDK. `remove` runs
   `dotnet tool uninstall --tool-path ~/.aimer/bin wix`.
 - Each one installs only on the operating system it is for; `aimer package` finds them there with no further setup.
+
+**How the cross check tools work:**
+
+- `zigbuild` and `xwin` are cargo tools like the ones above, installed as `cargo-zigbuild` and `cargo-xwin`.
+  [`aimer check`](#aimer-check) uses them when you check a Linux or Windows target from another operating system.
+- `zig` is downloaded from [ziglang.org](https://ziglang.org/download/): Aimer reads the release index, picks the newest
+  stable release for your OS and CPU (or the one you named), verifies the archive's SHA-256 checksum, unpacks it with
+  `tar` and moves it into `~/.aimer/zig`. Unlike the cargo tools it needs its whole folder (`lib` sits next to the
+  executable), so Aimer appends `~/.aimer/zig`, as well as `~/.aimer/bin`, to the end of `PATH` for its own commands.
+  `remove zig` deletes the folder. `zigbuild` needs `zig`, so install both.
+- `xwin` downloads the Microsoft C runtime and Windows SDK (about 1 GB) the first time `aimer check` uses it, into your
+  user cache directory, and does so without asking: `cargo-xwin`'s own terms say that using it accepts
+  [Microsoft's licence](https://go.microsoft.com/fwlink/?LinkId=2086102).
 
 **How the NDK works:**
 

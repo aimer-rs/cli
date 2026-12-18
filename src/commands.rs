@@ -3,6 +3,7 @@ pub mod aimer_ndk;
 pub mod assemble;
 pub mod assets;
 pub mod build;
+pub mod check;
 pub mod clean;
 pub mod completions;
 pub mod components;

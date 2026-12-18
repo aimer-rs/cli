@@ -392,3 +392,47 @@ fn a_dotnet_tool_is_updated_in_the_managed_bin() {
     assert_eq!(args(&cmd)[..3], ["tool", "update", "--tool-path"]);
     assert_eq!(args(&cmd).last().unwrap(), "wix");
 }
+
+#[test]
+fn the_cross_check_helpers_are_cargo_tools_that_install_their_own_subcommand() {
+    for (name, package) in [("zigbuild", "cargo-zigbuild"), ("xwin", "cargo-xwin")] {
+        // `cargo zigbuild` and `cargo xwin` are found as `cargo-<name>` on PATH.
+        assert_eq!(
+            component(name).source,
+            Source::Cargo {
+                package,
+                binary: package
+            }
+        );
+    }
+}
+
+#[test]
+fn zig_is_installed_when_its_executable_is_in_the_zig_directory() {
+    let root = tempfile::tempdir().unwrap();
+    let zig = component("zig");
+    assert_eq!(zig.source, Source::Zig);
+    assert!(!is_installed(root.path(), zig));
+
+    std::fs::create_dir_all(zig::dir(root.path())).unwrap();
+    std::fs::write(zig::executable(root.path()), "").unwrap();
+    assert!(is_installed(root.path(), zig));
+}
+
+#[test]
+fn zig_takes_a_version_like_the_ndk() {
+    assert_eq!(
+        resolve(&["zig@0.15".to_string()]).unwrap(),
+        vec![selection(component("zig"), Some("0.15"))]
+    );
+}
+
+#[test]
+fn removing_zig_through_the_catalog_deletes_its_directory() {
+    let root = tempfile::tempdir().unwrap();
+    assert!(!remove_one(root.path(), &selection(component("zig"), None)).unwrap());
+
+    std::fs::create_dir_all(zig::dir(root.path()).join("lib")).unwrap();
+    assert!(remove_one(root.path(), &selection(component("zig"), None)).unwrap());
+    assert!(!zig::dir(root.path()).exists());
+}
