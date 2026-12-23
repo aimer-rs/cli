@@ -59,6 +59,10 @@ impl<'a> ConsoleReporter<'a> {
 }
 
 impl Reporter for ConsoleReporter<'_> {
+    fn reuses_bundles(&self) -> bool {
+        true
+    }
+
     fn note(&self, message: String) {
         build_log(self.tx, message);
     }

@@ -1,3 +1,5 @@
+mod apple;
+mod bundle_stamp;
 pub(crate) mod link_flags;
 mod windows_icon;
 
@@ -13,6 +15,11 @@ use crate::commands::run::utilities::get_project_root;
 use crate::config::{resolve_cargo_package_name, resolve_package_name};
 use crate::errors::AimerError;
 use crate::targets::Targets;
+
+#[cfg(test)]
+use apple::xcode_command;
+pub(crate) use apple::{package_ios, package_macos, stage_ios_inputs};
+pub(crate) use bundle_stamp::forget as forget_bundle;
 
 /// The Rust target the macOS app is compiled for.
 pub(crate) const MACOS_RUST_TARGET: &str = "aarch64-apple-darwin";
@@ -138,6 +145,13 @@ pub(crate) trait Reporter {
     /// Report one progress line.
     fn note(&self, message: String);
 
+    /// Whether a bundle that is still up to date may be launched as it is,
+    /// instead of being packaged again. Only a run wants that: `aimer assemble`
+    /// always makes the bundle it was asked for.
+    fn reuses_bundles(&self) -> bool {
+        false
+    }
+
     /// Run `cmd` to completion, reporting its output, and fail when it cannot be
     /// started or exits with a non-zero status.
     fn run(&self, cmd: Command, step: Step) -> anyhow::Result<()>;
@@ -262,35 +276,6 @@ fn copy_lib(
     Ok(())
 }
 
-/// An `xcodebuild` invocation for the project in `project_dir`.
-fn xcode_command(
-    project_dir: &str,
-    pkg_name: &str,
-    app_name: &str,
-    configuration: &str,
-    sdk: Option<&str>,
-    arch: &str,
-) -> Command {
-    let mut cmd = Command::new("xcodebuild");
-    cmd.arg("-project")
-        .arg(format!("{pkg_name}.xcodeproj"))
-        .arg("-target")
-        .arg(pkg_name)
-        .arg("-configuration")
-        .arg(configuration);
-    if let Some(sdk) = sdk {
-        cmd.arg("-sdk").arg(sdk);
-    }
-    // The scaffold names the product after its target, which is the Cargo
-    // package; the override makes the bundle carry the application name.
-    cmd.arg(format!("PRODUCT_NAME={app_name}"))
-        .arg("SYMROOT=build")
-        .arg("-arch")
-        .arg(arch)
-        .current_dir(project_dir);
-    cmd
-}
-
 /// The application name the bundle is shipped under, read from `Aimer.toml` in
 /// the current project directory.
 #[inline]
@@ -408,58 +393,6 @@ pub(crate) fn build_macos(release: bool, reporter: &dyn Reporter) -> anyhow::Res
     reporter.run(cargo, Step::new(StepKind::Cargo, "cargo build for macOS"))
 }
 
-/// Turn the compiled macOS library into a launchable `.app` bundle and return
-/// its path.
-///
-/// Shared by `aimer assemble macos` and the macOS leg of the `aimer run`
-/// pipeline: the static archive is staged into the Xcode project, the bundle is
-/// rebuilt from scratch and the registered assets land in `Contents/Resources`.
-pub(crate) fn package_macos(
-    pkg_name: &str,
-    release: bool,
-    reporter: &dyn Reporter,
-) -> anyhow::Result<String> {
-    crate::commands::permissions::sync_macos(pkg_name, release, reporter)?;
-    crate::commands::icons::sync_macos(Path::new("."), pkg_name, reporter)?;
-
-    let lib_name = lib_name_of(pkg_name);
-    let src_lib = artifact_path(MACOS_RUST_TARGET, &lib_name, release, ".a");
-    copy_lib(
-        &src_lib,
-        "builds/macos/Libraries",
-        &format!("lib{lib_name}.a"),
-        reporter,
-    )?;
-
-    // The archive alone does not tell Xcode which frameworks to link, so the
-    // list the compiler last wrote is turned into the project's xcconfig.
-    link_flags::refresh(
-        Path::new(MACOS_PROJECT_DIR),
-        &link_flags::raw_path(MACOS_RUST_TARGET, release),
-    )?;
-
-    let app_name = app_name();
-    let artifact = macos_app_path(&app_name, release);
-    clean_bundle(&artifact)?;
-
-    let arch = host_arch();
-    reporter.note(format!("Building Xcode project for {arch}..."));
-    reporter.run(
-        xcode_command(
-            MACOS_PROJECT_DIR,
-            pkg_name,
-            &app_name,
-            xcode_configuration(release),
-            None,
-            arch,
-        ),
-        Step::new(StepKind::Xcode, "xcodebuild for macOS"),
-    )?;
-
-    reporter.stage_assets(&format!("{artifact}/Contents/Resources"))?;
-    Ok(artifact)
-}
-
 /// Everything that differs between an iOS device build and a simulator build,
 /// resolved once from the flavour and the host architecture.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -538,69 +471,6 @@ pub(crate) fn build_ios(
         .arg("--print")
         .arg(link_flags::print_arg(plan.rust_target, release)?);
     reporter.run(cargo, Step::new(StepKind::Cargo, "cargo build for iOS"))
-}
-
-/// Turn the compiled iOS library into a launchable `.app` bundle and return its
-/// path.
-///
-/// Shared by `aimer assemble ios` and the iOS leg of the `aimer run` pipeline.
-pub(crate) fn package_ios(
-    pkg_name: &str,
-    plan: &IosPlan,
-    release: bool,
-    reporter: &dyn Reporter,
-) -> anyhow::Result<String> {
-    let app_name = app_name();
-    let artifact = plan.app_path(&app_name, release);
-    clean_bundle(&artifact)?;
-
-    stage_ios_inputs(pkg_name, plan, release, reporter)?;
-
-    reporter.note("Building Xcode project for iOS...".to_string());
-    reporter.run(
-        xcode_command(
-            IOS_PROJECT_DIR,
-            pkg_name,
-            &app_name,
-            xcode_configuration(release),
-            Some(plan.sdk),
-            plan.arch,
-        ),
-        Step::new(StepKind::Xcode, "xcodebuild for iOS"),
-    )?;
-
-    reporter.stage_assets(&artifact)?;
-    Ok(artifact)
-}
-
-/// Hand the freshly compiled Rust library, and the frameworks it needs, to the
-/// Xcode project. Every way of building the project (`xcodebuild build`, or
-/// `archive` for `aimer package ios`) starts here.
-pub(crate) fn stage_ios_inputs(
-    pkg_name: &str,
-    plan: &IosPlan,
-    release: bool,
-    reporter: &dyn Reporter,
-) -> anyhow::Result<()> {
-    crate::commands::live_activity::sync_ios(pkg_name, reporter)?;
-    crate::commands::permissions::sync_ios(pkg_name, release, reporter)?;
-    crate::commands::icons::sync_ios(Path::new("."), pkg_name, reporter)?;
-
-    let lib_name = lib_name_of(pkg_name);
-    let src_lib = artifact_path(plan.rust_target, &lib_name, release, ".a");
-    copy_lib(
-        &src_lib,
-        "builds/ios/Libraries",
-        &format!("lib{lib_name}.a"),
-        reporter,
-    )?;
-
-    // The archive alone does not tell Xcode which frameworks to link, so the
-    // list the compiler just wrote is turned into the project's xcconfig.
-    link_flags::refresh(
-        Path::new(IOS_PROJECT_DIR),
-        &link_flags::raw_path(plan.rust_target, release),
-    )
 }
 
 /// The Rust target and JNI directory matching an Android ABI.

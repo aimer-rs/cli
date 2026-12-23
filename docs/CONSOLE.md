@@ -10,7 +10,7 @@ shown by [`aimer inspect`](COMMANDS.md#aimer-inspect), run in another terminal.
 
 | Shortcut               | Action               | Description                                          |
 |:-----------------------|:---------------------|:-----------------------------------------------------|
-| `r` / `R`              | **Hot Restart**      | Stops the app, rebuilds, and relaunches fresh        |
+| `r` / `R`              | **Hot Restart**      | Stops the app, rebuilds what changed, and relaunches |
 | `q` / `Shift + Q`      | **Quit**             | Gracefully stops the running app and exits the CLI   |
 | `1`                    | **App Pane**         | Focuses the Application log output pane              |
 | `2`                    | **Build Pane**       | Focuses the Compiler / Build output pane             |

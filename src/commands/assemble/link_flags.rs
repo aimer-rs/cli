@@ -137,7 +137,13 @@ pub(crate) fn scaffold(project_dir: &Path, defaults: &[String]) -> anyhow::Resul
 /// Render `flags` into [`XCCONFIG_FILE`] under `project_dir`.
 fn write(project_dir: &Path, flags: &[String]) -> anyhow::Result<()> {
     let path = xcconfig_path(project_dir);
-    fs::write(&path, render(flags)).with_context(|| format!("writing {}", path.display()))
+    let text = render(flags);
+    // Left alone when it already says so, for Xcode and the bundle stamp both
+    // take a newer file for a changed one.
+    if fs::read_to_string(&path).is_ok_and(|current| current == text) {
+        return Ok(());
+    }
+    fs::write(&path, text).with_context(|| format!("writing {}", path.display()))
 }
 
 /// Collapse the raw `native-static-libs` list into the flags to pass on, in

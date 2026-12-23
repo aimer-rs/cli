@@ -126,6 +126,9 @@ impl Runner for IosRunner {
             .unwrap_or_else(|| self.plan.app_path(&assemble::app_name(), ctx.release));
 
         if !install_app(self.plan.simulator, &ctx.device, &app_path, &ctx.tx) {
+            // A bundle that can't be installed, for one because its signature has
+            // expired, is no use to the next run either.
+            assemble::forget_bundle(&app_path);
             return Flow::Abort;
         }
 

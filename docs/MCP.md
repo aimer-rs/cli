@@ -78,7 +78,7 @@ Once connected, your AI assistant can execute the following tools:
 
 - `status`: Inspect the current run state, process ID, runtime, and target device.
 - `list_sessions`, `attach_session`, and `detach_session`: Choose which live Aimer session this connection controls. `list_sessions` shows the live sessions of the workspace (or of every project with `all_projects`), marks the attached one, and reports the mode: `automatic`, `pinned`, or `detached`. `attach_session` with a `session_id` pins that session; without one it goes back to automatic. `detach_session` controls no session until the next attach. They change only the calling connection, so agents sharing a workspace host do not move each other. See [Choosing the session](#choosing-the-session).
-- `restart_project`: Trigger a clean restart and rebuild of the app, waiting for the new run.
+- `restart_project`: Restart the app, rebuilding what changed, and wait for the new run.
 - `stop_project`: Stop the running project session.
 - `get_logs`: Fetch bounded build, app, or system logs with cursor pagination and source code locations.
 - `clear_logs`: Clear retained logs up to a specific sequence boundary.
