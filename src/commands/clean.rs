@@ -48,3 +48,12 @@ pub fn execute() -> anyhow::Result<()> {
     println!("Clean complete.");
     Ok(())
 }
+
+/// Remove the compiled crates that `-Z crate-cache` shares between projects.
+pub fn execute_crate_cache() -> anyhow::Result<()> {
+    match crate::crate_cache::clear().context("removing the crate cache")? {
+        Some(directory) => println!("Removed {}", directory.display()),
+        None => println!("There is no crate cache to remove."),
+    }
+    Ok(())
+}
