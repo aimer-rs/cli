@@ -297,6 +297,7 @@ dependencies = [
 name = "aimer_container"
 version = "26.0.0-alpha"
 dependencies = [
+ "aimer_animation",
  "aimer_attribute",
  "aimer_canvas",
  "aimer_cupid",
@@ -435,6 +436,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "aimer_devtools"
+version = "26.0.0-beta-2"
+dependencies = [
+ "aimer 26.0.0-alpha",
+ "aimer_capture",
+ "aimer_cupid",
+ "aimer_platform",
+ "aimer_prendre",
+]
+
+[[package]]
 name = "aimer_directx"
 version = "26.0.0-alpha"
 dependencies = [
@@ -480,6 +492,7 @@ name = "aimer_element"
 version = "26.0.0-alpha"
 dependencies = [
  "aimer_accessibility",
+ "aimer_alloc",
  "aimer_attribute",
  "aimer_canvas",
  "aimer_color",
@@ -688,17 +701,6 @@ name = "aimer_inspect"
 version = "26.0.0-alpha"
 
 [[package]]
-name = "aimer_inspector"
-version = "26.0.0-beta-2"
-dependencies = [
- "aimer 26.0.0-alpha",
- "aimer_capture",
- "aimer_cupid",
- "aimer_platform",
- "aimer_prendre",
-]
-
-[[package]]
 name = "aimer_lucide"
 version = "26.0.0-alpha"
 dependencies = [
@@ -824,11 +826,13 @@ version = "26.0.0-alpha"
 dependencies = [
  "aimer_attribute",
  "aimer_canvas",
+ "aimer_container",
  "aimer_cupid",
+ "aimer_decoration",
  "aimer_events",
+ "aimer_input",
  "aimer_modal",
  "aimer_provider",
- "aimer_range",
  "aimer_style",
  "aimer_widget",
 ]
@@ -880,6 +884,7 @@ dependencies = [
  "aimer_events",
  "aimer_inspect",
  "aimer_platform",
+ "aimer_profiling",
  "aimer_utils",
 ]
 
@@ -1049,6 +1054,7 @@ dependencies = [
 name = "aimer_screen"
 version = "26.0.0-alpha"
 dependencies = [
+ "aimer_events",
  "aimer_tls",
  "aimer_widget",
  "block2 0.6.2",
@@ -1056,6 +1062,7 @@ dependencies = [
  "ndk-context",
  "objc2 0.6.5",
  "objc2-ui-kit 0.3.2",
+ "wasm-bindgen",
  "web-sys",
 ]
 

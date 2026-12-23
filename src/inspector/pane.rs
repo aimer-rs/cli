@@ -72,6 +72,8 @@ impl InspectorPane {
 
     fn take(&mut self, seen: InspectorEvent) {
         match seen {
+            // The terminal never asks for these.
+            InspectorEvent::Frames(_) | InspectorEvent::NoFrames | InspectorEvent::Vitals(_) => {}
             InspectorEvent::Tree(result) => self.receive(result),
             InspectorEvent::Picking(picking) => self.picking = picking,
             InspectorEvent::Picked(element) => {

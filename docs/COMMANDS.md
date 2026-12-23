@@ -494,26 +494,37 @@ aimer doctor
 
 ---
 
-## `aimer inspect`
+## `aimer devtools`
 
-The widget tree of the app a run session launched: what is in it, where each element is, and what it says.
+Also `aimer inspect`. Developer tools for the app a run session launched, in a window with a tab for each:
+
+| Tab         | Shows                                                                                         |
+|-------------|-----------------------------------------------------------------------------------------------|
+| Inspector   | The widget tree: what is in it, where each element is, and what it says.                      |
+| Performance | The last frames: rebuild, sync, draw and record on the UI thread, then encoding, GPU time and when each was on screen (macOS and iOS), with the slowest listed. Point at a bar to read it. |
+| Resources   | CPU, resident memory and the widget tree's heap over time.                                    |
+| Logs        | The run session's log, by level and by search.                                                |
+| App         | Version, system, process, renderer and window, and a button that restarts the app.            |
+
+The app times its frames only while the Performance tab is open, and its clicks are its own away from the Inspector.
+A terminal shows the widget tree alone.
 
 ```bash
-aimer inspect            # in the inspector window if it can, else in this terminal
-aimer inspect --tui      # in this terminal
-aimer inspect --install  # build (or rebuild) the inspector window, then open it
+aimer devtools            # in the window if it can, else in this terminal
+aimer devtools --tui      # in this terminal
+aimer devtools --install  # build (or rebuild) the window, then open it
 ```
 
 The window is not installed with `aimer`. The first `aimer inspect` on a machine with a display asks whether to build
 it, which compiles the GUI framework and takes a while; a "no" is remembered. Over SSH, without `DISPLAY` or
 `WAYLAND_DISPLAY` on Linux, or when the answer is no, the tree is shown in the terminal. `aimer components add
-inspector`, `update inspector` and `remove inspector` manage it too.
+devtools`, `update devtools` and `remove devtools` manage it too.
 
 Aimer records which framework the window was built from. When that differs from the one your `aimer` would build it
 from, `aimer components list` marks it outdated. `aimer update` rebuilds an installed window when the new release uses
 another framework, and leaves it alone otherwise. `aimer inspect` asks before rebuilding only when the window cannot
 read your app and a rebuilt one could; an older window that still can is opened as it is. A change made in a local
-framework checkout is not noticed, so use `aimer components update inspector --force` after one.
+framework checkout is not noticed, so use `aimer components update devtools --force` after one.
 
 In the terminal: `↑`/`↓` move, `←`/`→` fold, `/` searches, `p` switches inspecting in the app off and on, `t` lists
 off-screen elements too, `u` reads the tree again, `q` quits.
@@ -557,7 +568,7 @@ aimer components add zig@0.15         # a specific Zig (0.15 picks the newest 0.
 aimer components remove trunk         # uninstall one or more components
 aimer components remove ndk           # remove every Aimer-managed NDK (ndk@27 removes just r27)
 aimer components update               # bring every installed component up to date, except the NDK
-aimer components update inspector     # rebuild one, only if it is outdated
+aimer components update devtools      # rebuild one, only if it is outdated
 aimer components update --force       # redo what is already up to date
 ```
 
@@ -570,7 +581,7 @@ suggests the installed ones.
 | Component      | Installs                                  | Used for                                   |
 |----------------|-------------------------------------------|--------------------------------------------|
 | `ndk`          | Android NDK (stable r23+), to `~/.aimer/ndk/<version>` | Building Android targets      |
-| `inspector`    | `aimer-inspector`, to `~/.aimer/bin`      | The window of `aimer inspect`              |
+| `devtools`     | `aimer-devtools`, to `~/.aimer/bin`       | The window of `aimer devtools`             |
 | `trunk`        | `trunk`                                   | Web (wasm) dev server and bundler          |
 | `wasm-bindgen` | `wasm-bindgen-cli`                        | Web (wasm) JavaScript bindings             |
 | `wasm-pack`    | `wasm-pack`                               | Web (wasm) package builder                 |

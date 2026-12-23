@@ -79,7 +79,7 @@ chrono.workspace = true
 
 
 [workspace]
-members = [".", "aimer_config", "aimer_inspector"]
+members = [".", "aimer_config", "aimer_devtools"]
 
 
 [workspace.dependencies]
@@ -88,7 +88,7 @@ aimer_config = { path = "aimer_config" }
 
 # The framework, all from one revision. `aimer_prendre` is the client side that
 # sends synthetic input to a running app: with only the `client` feature it has
-# no dependencies of its own. The rest is for the inspector window.
+# no dependencies of its own. The rest is for the devtools window.
 aimer_prendre = { git = "https://github.com/aimer-rs/aimer.git", package = "aimer_prendre", rev = "02f1b37a129e6562c6eb4aadd81b96abeb388e15", default-features = false, features = ["client"] }
 aimer = { git = "https://github.com/aimer-rs/aimer.git", package = "aimer", rev = "02f1b37a129e6562c6eb4aadd81b96abeb388e15", features = ["clipboard", "custom-paint", "icons"] }
 aimer_capture = { git = "https://github.com/aimer-rs/aimer.git", package = "aimer_capture", rev = "02f1b37a129e6562c6eb4aadd81b96abeb388e15" }

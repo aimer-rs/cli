@@ -81,7 +81,7 @@ async fn run(options: &Options) -> anyhow::Result<()> {
 /// from.
 fn inspector_refresh_command(exe: &std::path::Path) -> Command {
     let mut cmd = Command::new(exe);
-    cmd.args(["components", "update", "inspector"]);
+    cmd.args(["components", "update", "devtools"]);
     cmd
 }
 
@@ -91,7 +91,7 @@ fn refresh_inspector(exe: &std::path::Path) {
     let installed = components::aimer_root()
         .is_ok_and(|root| components::inspector_binary(&root).is_some());
     if installed && !inspector_refresh_command(exe).status().is_ok_and(|status| status.success()) {
-        eprintln!("The inspector window was not rebuilt; `aimer inspect --install` does it.");
+        eprintln!("The devtools window was not rebuilt; `aimer inspect --install` does it.");
     }
 }
 
@@ -159,6 +159,6 @@ mod inspector_tests {
     fn the_new_aimer_is_the_one_asked_to_rebuild_the_window() {
         let cmd = inspector_refresh_command(std::path::Path::new("/opt/aimer"));
         assert_eq!(cmd.get_program(), "/opt/aimer");
-        assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["components", "update", "inspector"]);
+        assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["components", "update", "devtools"]);
     }
 }

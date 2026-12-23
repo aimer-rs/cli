@@ -302,9 +302,9 @@ fn the_inspector_is_built_from_the_checkout_when_there_is_one() {
     let root = Path::new("/aimer");
     let from_repository = args(&inspector_install_command(root, checkout.path(), "abc123"));
     assert!(from_repository.windows(2).any(|pair| pair == ["--rev", "abc123"]), "{from_repository:?}");
-    assert_eq!(from_repository.last().map(String::as_str), Some("aimer_inspector"));
+    assert_eq!(from_repository.last().map(String::as_str), Some("aimer_devtools"));
 
-    let local = checkout.path().join("aimer_inspector");
+    let local = checkout.path().join("aimer_devtools");
     std::fs::create_dir_all(&local).unwrap();
     std::fs::write(local.join("Cargo.toml"), "").unwrap();
     let from_checkout = args(&inspector_install_command(root, checkout.path(), "abc123"));
@@ -339,6 +339,11 @@ fn a_window_from_another_framework_or_from_before_records_is_outdated() {
 }
 
 #[test]
+fn the_devtools_answer_to_their_old_name() {
+    assert_eq!(catalog::find("inspector"), Some(component("devtools")));
+}
+
+#[test]
 fn no_window_is_not_an_outdated_one() {
     assert!(!inspector_outdated(tempfile::tempdir().unwrap().path()));
 }
@@ -355,7 +360,7 @@ fn a_window_from_before_records_speaks_the_first_protocol() {
 
 #[test]
 fn an_update_rebuilds_the_window_only_when_it_is_outdated_or_forced() {
-    let inspector = component("inspector");
+    let inspector = component("devtools");
     let current = root_with_window(Some(inspector::Build::current()));
     assert!(!needs_update(current.path(), inspector, false));
     assert!(needs_update(current.path(), inspector, true));
@@ -372,7 +377,7 @@ fn an_update_of_nothing_in_particular_takes_what_is_installed_but_the_ndk() {
         .into_iter()
         .map(|selection| selection.component.name)
         .collect();
-    assert_eq!(picked, ["inspector"]);
+    assert_eq!(picked, ["devtools"]);
     let named = update_selections(root.path(), &["ndk".to_string()]).unwrap();
     assert_eq!(named, [selection(ndk(), None)]);
     assert!(update_selections(root.path(), &["nothing".to_string()]).is_err());
@@ -381,7 +386,7 @@ fn an_update_of_nothing_in_particular_takes_what_is_installed_but_the_ndk() {
 #[test]
 fn removing_the_window_forgets_what_built_it() {
     let root = root_with_window(Some(older_build()));
-    assert!(remove_one(root.path(), &selection(component("inspector"), None)).unwrap());
+    assert!(remove_one(root.path(), &selection(component("devtools"), None)).unwrap());
     assert_eq!(inspector::Build::recorded(root.path()), None);
 }
 

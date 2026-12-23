@@ -1,4 +1,5 @@
-//! The window: a toolbar, the tree beside the selected element's properties,
+//! The window: the tools down the left side, and the one that is open. The
+//! inspector is a toolbar, the tree beside the selected element's properties,
 //! and the way to that element along the bottom.
 
 use std::cell::Cell;
@@ -18,7 +19,12 @@ use aimer_prendre::{
 use crate::breadcrumb::breadcrumb;
 use crate::details::{DetailsView, Part, details};
 use crate::endpoint;
+use crate::logs::{Logs, logs};
 use crate::hint::{Hint, hint, under_hint};
+use crate::performance::{Performance, performance};
+use crate::pipe;
+use crate::rail::{self, Tab, rail};
+use crate::resources::{Resources, about, resources};
 use crate::splitter::{self, splitter};
 use crate::theme::*;
 use crate::toolbar::toolbar;
@@ -77,6 +83,15 @@ pub struct InspectorState {
     grabbed: Option<(f32, f32)>,
     /// What is open and chosen in the properties.
     details: DetailsView,
+    /// The tool that is open.
+    tab: Tab,
+    /// Whether presses picked when the inspector was left.
+    picking_before: bool,
+    pub performance: Performance,
+    pub resources: Resources,
+    pub logs: Logs,
+    /// Ends the wait for log lines with the window.
+    listening: Option<pipe::Listening>,
 }
 
 impl InspectorState {
@@ -107,7 +122,13 @@ impl InspectorState {
                 self.loading = false;
                 self.status = error;
             }
+            // The app starts picking whenever it is connected to, which would
+            // keep it from being used while it is measured.
+            InspectorEvent::Picking(true) if self.tab != Tab::Inspector => self.pick(false),
             InspectorEvent::Picking(picking) => self.picking = picking,
+            InspectorEvent::Frames(frames) => self.performance.take(frames),
+            InspectorEvent::Vitals(vitals) => self.resources.take(vitals),
+            InspectorEvent::NoFrames => self.performance.cannot(),
             InspectorEvent::Picked(element) => {
                 // The app drew the box itself.
                 self.highlighted = Some(element);
@@ -219,6 +240,37 @@ impl InspectorState {
         }
     }
 
+    /// Opens `tab`. The app is asked only for what is looked at, and has its
+    /// presses back away from the inspector.
+    pub fn open(&mut self, tab: Tab) {
+        if tab == self.tab {
+            return;
+        }
+        let left = std::mem::replace(&mut self.tab, tab);
+        self.hint = Hint::default();
+        if left == Tab::Inspector {
+            self.picking_before = self.picking;
+            self.highlighted = None;
+            self.pointed.set(None);
+            self.ask(InspectorRequest::Highlight(None));
+        }
+        if left == Tab::Inspector || tab == Tab::Inspector {
+            self.pick(tab == Tab::Inspector && self.picking_before);
+        }
+        let costs = |tab| matches!(tab, Tab::Resources | Tab::App);
+        for (was, is, request) in [
+            (left == Tab::Performance, tab == Tab::Performance, InspectorRequest::Frames as fn(bool) -> _),
+            (costs(left), costs(tab), InspectorRequest::Vitals),
+        ] {
+            if was != is {
+                self.ask(request(is));
+            }
+        }
+        if costs(left) && !costs(tab) {
+            self.resources.rest();
+        }
+    }
+
     pub fn pick(&mut self, picking: bool) {
         self.picking = picking;
         self.ask(InspectorRequest::Pick(picking));
@@ -244,6 +296,19 @@ fn listen(updater: StateUpdater<InspectorState>, listener: InspectorListener) {
             if picked {
                 scroll_to_line(updater).await;
             }
+        }
+    });
+}
+
+/// Takes in the run session's log lines, for as long as the window is open.
+fn listen_to_logs(updater: StateUpdater<InspectorState>) {
+    spawn_local(async move {
+        while let Some(work) = spawn_blocking(pipe::wait) {
+            let entries = work.await;
+            if entries.is_empty() {
+                return;
+            }
+            updater.set_state(move |state| state.logs.take(entries));
         }
     });
 }
@@ -338,10 +403,20 @@ impl State<Inspector> for InspectorState {
             hint: Hint::default(),
             grabbed: None,
             details: DetailsView::default(),
+            tab: Tab::default(),
+            picking_before: false,
+            performance: Performance::default(),
+            resources: Resources::default(),
+            logs: Logs::default(),
+            listening: None,
         }
     }
 
     fn on_mount(&mut self, updater: StateUpdater<Self>) {
+        if pipe::is_linked() {
+            self.listening = Some(pipe::Listening::start());
+            listen_to_logs(updater);
+        }
         if let Some(endpoint) = self.endpoint.clone() {
             let listener = self.follow(endpoint);
             listen(updater, listener);
@@ -351,7 +426,7 @@ impl State<Inspector> for InspectorState {
     fn build(this: StateView<Self>, ctx: &BuildContext) -> impl Widget {
         let updater = this.updater();
         let crumbs = this.browser.breadcrumb();
-        let window_width = MediaQuery::of(ctx).size.width;
+        let window_width = MediaQuery::of(ctx).size.width - rail::WIDTH;
         let details_width = this
             .details_width
             .min(window_width - TREE_NARROWEST)
@@ -387,16 +462,31 @@ impl State<Inspector> for InspectorState {
             }
             Row::new().children(panes).boxed()
         };
-        let window = Container::new()
-            .color(TREE)
-            .width(Dimension::Percent(100.0))
-            .height(Dimension::Percent(100.0))
-            .child(Column::new().children(vec![
+        let tool = match this.tab {
+            Tab::Performance if this.endpoint.is_some() => Column::new().children(vec![
+                trouble(&this).boxed(),
+                Expanded::new().child(performance(&this.performance, window_width, updater)).boxed(),
+            ]),
+            Tab::Resources if this.endpoint.is_some() => Column::new().children(vec![
+                trouble(&this).boxed(),
+                Expanded::new().child(resources(&this.resources, window_width, updater)).boxed(),
+            ]),
+            Tab::App if this.endpoint.is_some() => {
+                Column::new().children(vec![trouble(&this).boxed(), Expanded::new().child(about(&this.resources)).boxed()])
+            }
+            Tab::Logs => Column::new().children(vec![Expanded::new().child(logs(&this.logs, updater)).boxed()]),
+            _ => Column::new().children(vec![
                 toolbar(&this, updater).boxed(),
                 trouble(&this).boxed(),
                 Expanded::new().child(body).boxed(),
                 breadcrumb(&crumbs, &this, window_width, updater).boxed(),
-            ]));
+            ]),
+        };
+        let window = Container::new()
+            .color(TREE)
+            .width(Dimension::Percent(100.0))
+            .height(Dimension::Percent(100.0))
+            .child(Row::new().children(vec![rail(this.tab, updater).boxed(), Expanded::new().child(tool).boxed()]));
         under_hint(window, hint(&this))
     }
 }
@@ -605,7 +695,7 @@ pub(crate) mod tests {
         });
 
         // The first crumb, the root, at the left end of the bottom bar.
-        click(&mut app, (30.0, 746.0));
+        click(&mut app, (75.0, 746.0));
         shown_until(&mut app, |texts| has(texts, "70px"));
 
         // The inspect switch, the first of the four buttons. This window and the
@@ -746,7 +836,7 @@ pub(crate) mod tests {
             shown(app).iter().any(|text| text == wanted)
         };
         // The chevron of the first line.
-        let chevron = (14.0, 58.0);
+        let chevron = (59.0, 58.0);
 
         click(&mut app, chevron);
         app.render_frame();
@@ -771,7 +861,7 @@ pub(crate) mod tests {
 
         for moment in [30, 500, 30] {
             if moment == 30 {
-                click(&mut app, (14.0, 58.0));
+                click(&mut app, (59.0, 58.0));
             }
             wait(&mut app, Duration::from_millis(moment));
             assert!(leaves(&mut app) < 100, "{} built", leaves(&mut app));
@@ -886,6 +976,49 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_performance_tab_times_the_app_and_gives_it_its_presses_back() {
+        use aimer_platform::frames;
+        let (_server, mut app) = inspecting(vec![element(0, 9, "App")]);
+        shown_until(&mut app, |texts| texts.iter().any(|text| text == "App"));
+        inspect::set_picking(true);
+        wait(&mut app, Duration::from_millis(600));
+        assert!(!frames::is_recording());
+
+        // The window and the app share a process, so its own presses pick here
+        // unless it is told of the tab directly.
+        inspect::set_picking(false);
+        click(&mut app, (22.0, 60.0));
+        // It times its own frames, being the app as well.
+        let texts = shown_until(&mut app, |texts| texts.iter().any(|text| text == "Slowest frames"));
+        for wanted in ["Rebuild", "Sync", "Draw", "Record", "16.7 ms (60 Hz)", "On screen", "GPU, average"] {
+            assert!(texts.iter().any(|text| text == wanted), "no {wanted} in {texts:?}");
+        }
+        assert!(frames::is_recording() && !inspect::is_picking());
+
+        click(&mut app, (22.0, 22.0));
+        shown_until(&mut app, |texts| texts.iter().any(|text| text == "App"));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while frames::is_recording() {
+            assert!(Instant::now() < deadline, "the app still times its frames");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn the_resources_and_app_tabs_show_what_the_app_says_of_itself() {
+        let (_server, mut app) = inspecting(vec![element(0, 9, "App")]);
+        shown_until(&mut app, |texts| texts.iter().any(|text| text == "App"));
+        click(&mut app, (22.0, 98.0));
+        shown_until(&mut app, |texts| {
+            texts.iter().any(|text| text == "Memory, resident") && texts.iter().any(|text| text.ends_with("% now"))
+        });
+
+        click(&mut app, (22.0, 174.0));
+        let process = std::process::id().to_string();
+        shown_until(&mut app, |texts| texts.contains(&"System".to_owned()) && texts.contains(&process));
+    }
+
+    #[test]
     fn a_line_separates_the_header_from_the_panes() {
         let (_server, mut app) = inspecting(vec![element(0, 9, "App")]);
         shown_until(&mut app, |texts| texts.iter().any(|text| text == "App"));
@@ -897,7 +1030,7 @@ pub(crate) mod tests {
             tree.nodes
                 .iter()
                 .filter_map(|node| node.bounds)
-                .any(|at| (at.y, at.height, at.width) == (y, 1.0, 1100.0))
+                .any(|at| (at.y, at.height, at.width) == (y, 1.0, 1055.0))
         };
         assert!(line(46.0), "under the toolbar");
     }

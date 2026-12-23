@@ -199,7 +199,9 @@ enum Commands {
     /// Print the widget tree of the app a run session launched.
     Tree(commands::tree::TreeArgs),
 
-    /// Inspect the widget tree of a running app, in a window or in this terminal
+    /// Open the devtools on a running app: its widget tree and frame timings in a
+    /// window, or the tree alone in this terminal
+    #[command(visible_alias = "devtools")]
     Inspect(commands::inspect::InspectArgs),
 
     /// List live Aimer run sessions.

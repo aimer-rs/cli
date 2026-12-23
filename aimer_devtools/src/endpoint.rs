@@ -5,6 +5,8 @@ use std::sync::Mutex;
 
 use aimer_prendre::Endpoint;
 
+use crate::pipe;
+
 /// Where the app is now, when whoever started the inspector keeps saying.
 static LATEST: Mutex<Option<Endpoint>> = Mutex::new(None);
 
@@ -15,11 +17,14 @@ pub fn parse(text: &str) -> Option<Endpoint> {
 }
 
 /// Takes each line of `lines` that is an endpoint as where the app is now: an
-/// app that is started again listens somewhere else. Returns when `lines` ends.
+/// app that is started again listens somewhere else. Its log lines go to the
+/// logs tab. Returns when `lines` ends.
 pub fn follow(lines: impl BufRead) {
     for line in lines.lines() {
         let Ok(line) = line else { return };
-        if let Some(endpoint) = parse(&line) {
+        if let Some(entry) = pipe::parse_log(&line) {
+            pipe::arrived(entry);
+        } else if let Some(endpoint) = parse(&line) {
             *LATEST.lock().expect("nothing panics while holding it") = Some(endpoint);
         }
     }

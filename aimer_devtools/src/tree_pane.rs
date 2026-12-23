@@ -459,14 +459,14 @@ mod tests {
         // On the second line's name, then on the first's chevron, then beside the tree.
         send(&mut app, "move 400 83".parse().expect("a command"));
         assert_eq!(lit(&mut app), 1);
-        send(&mut app, "move 14 59".parse().expect("a command"));
+        send(&mut app, "move 59 59".parse().expect("a command"));
         assert_eq!(lit(&mut app), 1, "one line at a time");
         send(&mut app, "move 900 400".parse().expect("a command"));
         assert_eq!(lit(&mut app), 0);
 
         // A lit line's chevron is still a button.
-        send(&mut app, "move 14 59".parse().expect("a command"));
-        click(&mut app, (14.0, 59.0));
+        send(&mut app, "move 59 59".parse().expect("a command"));
+        click(&mut app, (59.0, 59.0));
         wait(&mut app, Duration::from_millis(500));
         assert!(!shown(&mut app).iter().any(|text| text == "Panel"), "closed");
     }
@@ -525,7 +525,7 @@ mod tests {
 
         // Indented to, the empty chevron's place, past the name, and the line's
         // top and bottom edges.
-        for at in [(3.0, 83.0), (28.0, 83.0), (700.0, 83.0), (400.0, 72.0), (400.0, 93.0)] {
+        for at in [(48.0, 83.0), (73.0, 83.0), (700.0, 83.0), (400.0, 72.0), (400.0, 93.0)] {
             click(&mut app, (700.0, 59.0));
             send(&mut app, format!("move {} {}", at.0, at.1).parse().expect("a command"));
             assert_eq!(lit(&mut app), 1, "lit at {at:?}");
@@ -534,7 +534,7 @@ mod tests {
             assert!(described(&mut app, "8"), "chosen at {at:?}");
         }
         // Left of the first line's chevron, too.
-        click(&mut app, (3.0, 59.0));
+        click(&mut app, (48.0, 59.0));
         app.render_frame();
         assert!(described(&mut app, "9"));
     }

@@ -28,6 +28,10 @@ pub const MUTED: Color = Color::Rgb(134, 138, 145);
 /// The cube of an element that is a component of its own.
 pub const COMPONENT: Color = Color::Rgb(84, 138, 247);
 
+/// A line of the log that warns, or tells of something that failed.
+pub const WARNING: Color = Color::Rgb(250, 178, 25);
+pub const ERROR: Color = Color::Rgb(240, 110, 105);
+
 /// The line between a layer and the one below it.
 pub fn separator() -> impl Widget {
     SizedBox::new().width(Dimension::Percent(100.0)).height(1.0).color(SEPARATOR)

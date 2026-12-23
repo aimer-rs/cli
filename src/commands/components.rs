@@ -150,8 +150,8 @@ fn install_command(root: &Path, package: &str) -> Command {
     cmd
 }
 
-const INSPECTOR_PACKAGE: &str = "aimer_inspector";
-const INSPECTOR_BINARY: &str = "aimer-inspector";
+const INSPECTOR_PACKAGE: &str = "aimer_devtools";
+const INSPECTOR_BINARY: &str = "aimer-devtools";
 /// Where the inspector's source is, for an `aimer` not built from a checkout.
 const REPOSITORY: &str = "https://github.com/aimer-rs/aimer-cli";
 
@@ -265,7 +265,7 @@ fn list(root: &Path) {
                 format!(" ({} only)", component.only_on.unwrap_or_default())
             }
             Source::Inspector if inspector_outdated(root) => {
-                " (outdated: `aimer components update inspector`)".to_owned()
+                " (outdated: `aimer components update devtools`)".to_owned()
             }
             _ => String::new(),
         };

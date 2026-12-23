@@ -124,7 +124,7 @@ fn tool_button(tool: Tool, state: &InspectorState, updater: StateUpdater<Inspect
     )
 }
 
-fn field(controller: TextEditingController, hint: &'static str) -> TextField {
+pub fn field(controller: TextEditingController, hint: &'static str) -> TextField {
     TextField::new()
         .controller(controller)
         .hint(hint)

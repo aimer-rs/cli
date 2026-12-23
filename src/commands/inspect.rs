@@ -1,11 +1,12 @@
-//! `aimer inspect`: the widget tree of the running app, in the inspector window
+//! `aimer inspect`: the widget tree of the running app, in the devtools window
 //! or in this terminal.
 
-use std::io::{IsTerminal, Write, stdin, stdout};
+use std::io::{BufRead, BufReader, IsTerminal, Write, stdin, stdout};
+use std::sync::mpsc;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use aimer_prendre::{Client, Endpoint, PROTOCOL_VERSION};
 use anyhow::{Context, bail};
@@ -19,11 +20,15 @@ use uuid::Uuid;
 
 use super::components;
 use crate::inspector::{InspectorPane, Locate};
-use crate::session::ControlClient;
+use crate::session::{ControlClient, GetLogsRequest, LogEntry, LogStream, LogsPage};
 use crate::tui::RawModeGuard;
 
 /// How long between looks at whether the app has moved or the window closed.
 const TICK: Duration = Duration::from_secs(1);
+/// How long between looks at the log.
+const LOG_TICK: Duration = Duration::from_millis(250);
+/// The line the window writes to have the app started again.
+const RESTART: &str = "aimer-devtools: restart";
 /// Where the "no" to building the window is remembered, under `~/.aimer`.
 const DECLINED: &str = "inspector-declined";
 
@@ -33,7 +38,7 @@ pub struct InspectArgs {
     /// Show the tree in this terminal, even where the window could open.
     #[arg(long)]
     tui: bool,
-    /// Build the inspector window first, again if it is already there.
+    /// Build the devtools window first, again if it is already there.
     #[arg(long, conflicts_with = "tui")]
     install: bool,
     /// Session to inspect (see `aimer sessions`). Defaults to the only live one.
@@ -119,7 +124,7 @@ pub fn execute(args: &InspectArgs) -> anyhow::Result<()> {
     let mut binary = components::inspector_binary(&root);
     let mut front = choose(args.tui, display, binary.is_some(), declined.is_file(), interactive);
     if front == Front::Offer {
-        let question = "Install the inspector window? This compiles the framework and takes a while.";
+        let question = "Install the devtools window? This compiles the framework and takes a while.";
         front = match ask(question)? {
             Some(true) => match components::install_inspector(&root) {
                 Ok(()) => {
@@ -145,14 +150,14 @@ pub fn execute(args: &InspectArgs) -> anyhow::Result<()> {
         match about_old_window(built, PROTOCOL_VERSION, app_protocol(&session)) {
             OldWindow::Silent => {}
             OldWindow::Mention => println!(
-                "The inspector window is from an older Aimer and still reads this app; \
-                 `aimer components update inspector` rebuilds it."
+                "The devtools window is from an older Aimer and still reads this app; \
+                 `aimer components update devtools` rebuilds it."
             ),
             OldWindow::OfferRebuild if !interactive => println!(
-                "The inspector window cannot read this app; `aimer components update inspector` rebuilds it."
+                "The devtools window cannot read this app; `aimer components update devtools` rebuilds it."
             ),
             OldWindow::OfferRebuild => {
-                let question = "The inspector window is too old to read this app. Rebuild it now?";
+                let question = "The devtools window is too old to read this app. Rebuild it now?";
                 if ask(question)? != Some(true) {
                     front = Front::Terminal;
                 } else if let Err(error) = components::install_inspector(&root) {
@@ -193,8 +198,42 @@ fn endpoint(session: &ControlClient) -> Result<Endpoint, String> {
         .ok_or_else(|| "the run session did not say where the app is".to_owned())
 }
 
-/// Opens the inspector window on the app and tells it each time the app is
-/// started again, until the window is closed.
+/// How the window is told of `entry`: `log STREAM LEVEL MESSAGE`, separated by
+/// tabs, on one line.
+fn log_line(entry: &LogEntry) -> String {
+    let stream = match entry.stream {
+        LogStream::App => "app",
+        LogStream::Build => "build",
+        LogStream::System | LogStream::All => "system",
+    };
+    format!("log\t{stream}\t{}\t{}", entry.level, entry.message.replace(['\n', '\r'], " "))
+}
+
+/// Writes the log lines of `session` after `cursor` to the window, and says
+/// where they end.
+fn pass_logs_on(session: &ControlClient, mut cursor: Option<u64>, window: &mut impl Write) -> Option<u64> {
+    loop {
+        let request = GetLogsRequest { cursor, limit: 1_000, ..GetLogsRequest::default() };
+        let page = serde_json::to_value(request)
+            .map_err(anyhow::Error::from)
+            .and_then(|request| session.request("logs", request))
+            .and_then(|page| Ok(serde_json::from_value::<LogsPage>(page)?));
+        // A session that is busy or gone is asked again at the next look.
+        let Ok(page) = page else { return cursor };
+        for entry in &page.entries {
+            // A window that has just closed is noticed on the next turn.
+            let _ = writeln!(window, "{}", log_line(entry));
+        }
+        match page.next_cursor {
+            Some(next) => cursor = Some(next),
+            None => return cursor,
+        }
+    }
+}
+
+/// Opens the devtools window on the app, tells it each time the app is started
+/// again and what is logged, and restarts the app when it asks, until the window
+/// is closed.
 fn window(binary: &Path, session: &ControlClient) -> anyhow::Result<()> {
     let mut waiting_for = None;
     let mut at = loop {
@@ -214,25 +253,49 @@ fn window(binary: &Path, session: &ControlClient) -> anyhow::Result<()> {
         .env("AIMER_INSPECT", at.to_string())
         .env("AIMER_INSPECT_FOLLOW", "1")
         .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
         .spawn()
         .with_context(|| format!("could not start {}", binary.display()))?;
     let mut follow = child.stdin.take().context("the window has no input")?;
-    println!("Inspector window open; close it to return.");
+    let said = child.stdout.take().context("the window has no output")?;
+    let (ask, asked) = mpsc::channel();
+    thread::spawn(move || {
+        for line in BufReader::new(said).lines().map_while(Result::ok) {
+            if line != RESTART {
+                println!("{line}");
+            } else if ask.send(()).is_err() {
+                return;
+            }
+        }
+    });
+    println!("DevTools window open; close it to return.");
+    let mut logged = None;
+    let mut located = Instant::now();
     loop {
         if let Some(status) = child.try_wait()? {
             if status.success() {
                 return Ok(());
             }
-            bail!("the inspector window exited with {status}");
+            bail!("the devtools window exited with {status}");
         }
-        if let Ok(now) = endpoint(session)
-            && now != at
+        // Asking twice before it was done is asking once.
+        if asked.try_iter().count() > 0
+            && let Err(error) = session.request("restart", Value::Null)
         {
-            // A window that has just closed is noticed on the next turn.
-            let _ = writeln!(follow, "{now}");
-            at = now;
+            eprintln!("The app was not restarted: {error:#}");
         }
-        thread::sleep(TICK);
+        logged = pass_logs_on(session, logged, &mut follow);
+        if located.elapsed() >= TICK {
+            located = Instant::now();
+            if let Ok(now) = endpoint(session)
+                && now != at
+            {
+                // A window that has just closed is noticed on the next turn.
+                let _ = writeln!(follow, "{now}");
+                at = now;
+            }
+        }
+        thread::sleep(LOG_TICK);
     }
 }
 
@@ -265,6 +328,19 @@ fn terminal(session: ControlClient) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_log_entry_is_one_line_whatever_it_says() {
+        let entry = LogEntry {
+            seq: 1,
+            run_id: 1,
+            stream: LogStream::App,
+            level: "info".into(),
+            message: "two\nlines\there".into(),
+            location: None,
+        };
+        assert_eq!(log_line(&entry), "log\tapp\tinfo\ttwo lines\there");
+    }
 
     #[test]
     fn the_window_is_offered_once_to_someone_who_can_see_and_answer() {

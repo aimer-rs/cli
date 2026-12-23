@@ -56,9 +56,9 @@ pub(crate) const COMPONENTS: &[Component] = &[
         only_on: None,
     },
     Component {
-        name: "inspector",
+        name: "devtools",
         source: Source::Inspector,
-        purpose: "Widget inspector window for `aimer inspect`",
+        purpose: "Developer tools window for `aimer devtools` and `aimer inspect`",
         only_on: None,
     },
     Component {
@@ -137,6 +137,8 @@ pub(crate) const COMPONENTS: &[Component] = &[
 
 /// The component called `name`, if there is one.
 pub(crate) fn find(name: &str) -> Option<&'static Component> {
+    // What the devtools were called while the inspector was all there was.
+    let name = if name == "inspector" { "devtools" } else { name };
     COMPONENTS.iter().find(|component| component.name == name)
 }
 
