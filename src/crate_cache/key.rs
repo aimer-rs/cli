@@ -185,6 +185,7 @@ mod tests {
                 out_dir: "/p/out".into(),
                 extra_filename: "-abc".into(),
                 local: false,
+                incremental: None,
                 build_script: false,
                 externs: vec![Extern {
                     name: "dep".into(),

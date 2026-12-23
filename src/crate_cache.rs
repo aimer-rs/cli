@@ -14,11 +14,15 @@
 //! * [`key`] identifies a call by everything that can change its output.
 //! * [`store`] owns the files. For a path dependency it also keeps a digest of
 //!   every source file, and only reuses the output while all of them match.
+//! * [`incremental`] and [`work_dir`] keep edits to a reused path dependency
+//!   fast.
 
 mod build_script;
+mod incremental;
 mod invocation;
 mod key;
 mod store;
+mod work_dir;
 mod wrapper;
 
 use std::fs;
@@ -40,7 +44,7 @@ const TOOLCHAIN_ENV: &str = "AIMER_CRATE_CACHE_TOOLCHAIN";
 const LOG_ENV: &str = "AIMER_CRATE_CACHE_LOG";
 
 /// The least recently used entries go once the store is larger than this.
-const MAX_BYTES: u64 = 5 * 1024 * 1024 * 1024;
+const MAX_BYTES: u64 = 10 * 1024 * 1024 * 1024;
 
 fn store_dir() -> anyhow::Result<PathBuf> {
     Ok(aimer_root()?.join("cache").join("crates"))

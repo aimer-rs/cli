@@ -90,9 +90,10 @@ Compiles each dependency once and reuses it in every project that builds it the 
 profile, target and toolchain. It speeds up the first build of a project and builds after
 `cargo clean`, not rebuilds after an edit. For now it covers macOS debug builds.
 
-- Compiled crates are kept in `~/.aimer/cache/crates`, up to 5 GB; the least recently used go first.
+- Compiled crates are kept in `~/.aimer/cache/crates`, up to 10 GB; the least recently used go first.
 - A path dependency from outside the workspace, such as `../aimer`, is reused only while the contents of every source
-  file it was compiled from are the same. The 3 latest versions of each are kept.
+  file it was compiled from are the same. The 3 latest versions of each are kept, with
+  what the compiler needs to rebuild the newest one quickly after an edit.
 - The C code of the TLS library (`aws-lc-sys`) is compiled once per C compiler and SDK version. With custom C settings
   such as `CC` or `CFLAGS` it is compiled by the project.
 - The app itself, the members of its workspace, and other build scripts are always compiled by the project.

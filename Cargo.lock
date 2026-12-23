@@ -941,6 +941,7 @@ dependencies = [
  "aimer_rubick",
  "aimer_screen",
  "aimer_shortcut",
+ "aimer_sources",
  "aimer_storage",
  "aimer_style",
  "aimer_time",
@@ -1128,6 +1129,10 @@ version = "26.0.0-alpha"
 dependencies = [
  "aimer_time",
 ]
+
+[[package]]
+name = "aimer_sources"
+version = "26.0.0-alpha"
 
 [[package]]
 name = "aimer_space"

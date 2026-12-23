@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
 use super::invocation::Invocation;
-use super::{is_downloaded, key};
+use super::{incremental, is_downloaded, key, work_dir};
 
 pub(super) const META: &str = "meta.json";
 const TEMPORARY: &str = ".tmp-";
@@ -102,6 +102,11 @@ impl Places<'_> {
             .iter()
             .fold(text.to_string(), |text, (token, path)| text.replace(token, path))
     }
+
+    /// `text` with these places replaced by `others`.
+    pub(super) fn take_out_for(&self, others: &Places, text: &str) -> String {
+        others.put_in(&self.take_out(text))
+    }
 }
 
 impl Store {
@@ -165,7 +170,7 @@ impl Store {
         }
         fs::create_dir_all(places.out_dir).ok()?;
         for name in meta.files.keys() {
-            place(&entry.join(name), &places.out_dir.join(name), places).ok()?;
+            place(&entry.join(name), &places.out_dir.join(name), |text| places.put_in(text)).ok()?;
         }
         // The time of the last use, which `prune` goes by.
         let _ = touch(&entry.join(META));
@@ -249,6 +254,13 @@ impl Store {
         };
         meta.messages = meta.messages.iter().map(|line| places.take_out(line)).collect();
         fs::write(temporary.path().join(META), serde_json::to_vec_pretty(&meta)?)?;
+        if let Some(data) = &call.incremental
+            && incremental::capture(data, &call.crate_name, sources.started, temporary.path())
+                .is_err()
+        {
+            // Only makes a later edit slower.
+            let _ = fs::remove_dir_all(temporary.path().join(incremental::DIRECTORY));
+        }
         self.publish(temporary, &name)?;
         if let Some(slot) = &key.slot {
             self.drop_old_versions(slot);
@@ -288,8 +300,25 @@ impl Store {
     fn drop_old_versions(&self, slot: &str) {
         let mut versions = self.versions(slot);
         versions.sort_by_key(|entry| std::cmp::Reverse(last_used(entry)));
-        for old in versions.into_iter().skip(LOCAL_VERSIONS) {
-            let _ = fs::remove_dir_all(old);
+        for (index, entry) in versions.into_iter().enumerate().skip(1) {
+            let _ = if index < LOCAL_VERSIONS {
+                // One set is enough: it is only a starting point.
+                fs::remove_dir_all(entry.join(incremental::DIRECTORY))
+            } else {
+                fs::remove_dir_all(entry)
+            };
+        }
+    }
+
+    /// Give a local crate that has to be compiled the incremental data of a
+    /// stored version, unless the project has its own.
+    pub(super) fn provide_incremental(&self, key: &Key, call: &Invocation) {
+        let (Some(slot), Some(data)) = (&key.slot, &call.incremental) else {
+            return;
+        };
+        for entry in self.versions(slot) {
+            // Without it the crate is compiled from scratch.
+            let _ = incremental::provide(&entry, data);
         }
     }
 
@@ -300,6 +329,9 @@ impl Store {
         let mut entries = Vec::new();
         for entry in fs::read_dir(&self.root).into_iter().flatten().flatten() {
             let path = entry.path();
+            if entry.file_name().to_string_lossy().starts_with(work_dir::PREFIX) {
+                continue;
+            }
             if entry.file_name().to_string_lossy().starts_with(TEMPORARY) {
                 let age = entry.metadata().and_then(|data| data.modified());
                 if age.is_ok_and(|time| {
@@ -329,16 +361,20 @@ impl Store {
     }
 }
 
-/// Copy one stored file to `target`, dated now: cargo compares the times of
-/// crates with those of their dependencies.
-fn place(stored: &Path, target: &Path, places: &Places) -> io::Result<()> {
+/// Copy one compiler output to `target`, dated now: cargo compares the times of
+/// crates with those of their dependencies. `translate` adapts the paths in a dependency file.
+pub(super) fn place(
+    stored: &Path,
+    target: &Path,
+    translate: impl Fn(&str) -> String,
+) -> io::Result<()> {
     // Cargo hard-links some outputs, so an old file is replaced, not rewritten.
     match fs::remove_file(target) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
         _ => {}
     }
     if target.extension().is_some_and(|extension| extension == "d") {
-        fs::write(target, places.put_in(&fs::read_to_string(stored)?))
+        fs::write(target, translate(&fs::read_to_string(stored)?))
     } else {
         fs::copy(stored, target)?;
         touch(target)

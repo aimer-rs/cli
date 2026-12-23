@@ -59,6 +59,7 @@ fn call() -> Invocation {
         out_dir: PathBuf::new(),
         extra_filename: "-1".into(),
         local: false,
+        incremental: None,
         build_script: false,
         externs: Vec::new(),
         key_args: Vec::new(),

@@ -9,6 +9,7 @@ use std::{env, fs};
 
 use super::build_script::{self, Outcome};
 use super::invocation::Invocation;
+use super::work_dir::WorkDir;
 use super::store::{Key, Meta, Places, Sources, Store};
 use super::{LOG_ENV, STORE_ENV, TOOLCHAIN_ENV, cargo_home, is_downloaded, key};
 
@@ -125,8 +126,16 @@ fn run(store: &Store, rustc: &Path, args: &[OsString]) -> io::Result<i32> {
         return Ok(0);
     }
 
+    store.provide_incremental(&key, &call);
+    let mut work_dir = key
+        .slot
+        .as_deref()
+        .and_then(|slot| WorkDir::claim(store.root(), slot, &call.out_dir));
     let mut compiler = Command::new(rustc);
-    compiler.args(args);
+    match &work_dir {
+        Some(work_dir) => compiler.args(work_dir.redirect(args)),
+        None => compiler.args(args),
+    };
     if let Some(build_out) = build_out {
         // Otherwise the names of generated files would tie the output, and
         // everything compiled against it, to this project.
@@ -140,7 +149,10 @@ fn run(store: &Store, rustc: &Path, args: &[OsString]) -> io::Result<i32> {
     let mut messages = Vec::new();
     if let Some(stderr) = compiler.stderr.take() {
         for line in BufReader::new(stderr).lines() {
-            let line = line?;
+            let mut line = line?;
+            if let Some(work_dir) = &mut work_dir {
+                line = work_dir.forward(line)?;
+            }
             // Passed on at once: cargo starts dependents as soon as it reads
             // that the metadata is ready.
             writeln!(io::stderr(), "{line}")?;
@@ -149,6 +161,9 @@ fn run(store: &Store, rustc: &Path, args: &[OsString]) -> io::Result<i32> {
     }
     let status = compiler.wait()?;
     if status.success() {
+        if let Some(work_dir) = work_dir {
+            work_dir.finish(&call)?;
+        }
         let sources = Sources {
             cwd: &cwd,
             cargo_home: &cargo_home,

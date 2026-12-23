@@ -30,6 +30,8 @@ pub(super) struct Invocation {
     /// Whether the source is the user's own and can change, unlike that of a
     /// crate cargo downloaded.
     pub(super) local: bool,
+    /// Where the compiler keeps its incremental data. Set for local crates only.
+    pub(super) incremental: Option<PathBuf>,
     /// Whether this compiles a downloaded crate's build script. Its executable
     /// is not stored, see [`super::build_script`].
     pub(super) build_script: bool,
@@ -54,6 +56,7 @@ impl Invocation {
         let mut crate_name = None;
         let mut out_dir = None;
         let mut extra_filename = None;
+        let mut incremental = None;
         let mut source = None;
         let mut crate_types = Vec::new();
         let mut externs = Vec::new();
@@ -114,6 +117,8 @@ impl Invocation {
                         // Says how to compile, not what. Cargo passes it for
                         // local packages only.
                         if local {
+                            let path = value.strip_prefix("incremental=");
+                            incremental = path.map(|path| cwd.join(path));
                             continue;
                         }
                         return None;
@@ -154,6 +159,7 @@ impl Invocation {
             out_dir: out_dir?,
             extra_filename: extra_filename?,
             local,
+            incremental,
             build_script,
             externs,
             key_args,
@@ -297,6 +303,7 @@ mod tests {
         let incremental = local(&at(&["-C", "incremental=/p/target/incremental"])).unwrap();
         assert!(plain.local);
         assert_eq!(plain.key_args, incremental.key_args);
+        assert_eq!(incremental.incremental.as_deref(), Some(Path::new("/p/target/incremental")));
         assert!(local(&args(&[])).is_none(), "the source is outside the package");
     }
 
